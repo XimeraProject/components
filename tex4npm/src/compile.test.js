@@ -34,7 +34,7 @@ describe('tex4htArg', () => {
 
   it('works correctly with a plain basename stem', () => {
     const arg = tex4htArg('section');
-    assert.ok(arg.endsWith('\\input section'));
+    assert.ok(arg.endsWith('\\input{section}'));
   });
 });
 

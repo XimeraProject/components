@@ -64,7 +64,7 @@
 % |\documentclass{standalone}| files
 %    \begin{macrocode}
 %<*cfgXimera>
-\@ifundefined{ifstandalone}{}{%
+\csname @ifundefined\endcsname{ifstandalone}{}{%
   \ifstandalone
     \renewcommand\includegraphics[2][]{}
   \fi

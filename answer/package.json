@@ -19,7 +19,7 @@
     "test": "node --test 'test/**/*.test.js'"
   },
   "dependencies": {
-    "math-expressions": "*"
+    "math-expressions": "2.0.0-alpha96"
   },
   "peerDependencies": {
     "@ximera/core": "*"

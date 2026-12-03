@@ -1,6 +1,6 @@
 import { readFile, readdir } from 'fs/promises';
 import { existsSync } from 'fs';
-import { join, relative, extname } from 'path';
+import { join, relative, extname, sep as pathSep } from 'path';
 import { S3Client, PutObjectCommand, ListObjectsV2Command, DeleteObjectsCommand } from '@aws-sdk/client-s3';
 import PQueue from 'p-queue';
 
@@ -33,21 +33,39 @@ async function* walkDir(dir) {
   }
 }
 
+// Build the S3 key for a file at `rel`, a path relative to outDir. S3 keys
+// always use '/', so the platform separator (Windows '\') is converted;
+// otherwise the object is not reachable at its URL path.
+export function s3Key(base, rel, sep = pathSep) {
+  const posixRel = rel.split(sep).join('/');
+  return base ? `${base}/${posixRel}` : posixRel;
+}
+
 // Upload all files in outDir to s3://bucket[/prefix].
 // options.onUpload(key) is called after each successful upload.
 // options.delete=true removes S3 objects that are not in outDir.
 // options.concurrency controls parallel uploads (default 8).
+// options.client: injectable S3 client (defaults to a new S3Client). Tests pass
+// a recording fake to verify the requests without talking to AWS.
 export async function deploy(outDir, bucket, {
   prefix = '',
   delete: doDelete = false,
   concurrency = 8,
   onUpload = null,
+  client = null,
 } = {}) {
   if (!existsSync(outDir)) {
     throw new Error(`outDir '${outDir}' does not exist — run 'tex4npm build' first`);
   }
 
-  const client = new S3Client({});
+  // The prefix names a directory in the bucket. Drop trailing slashes so keys
+  // never contain '//' and the --delete listing can be anchored on `base + '/'`.
+  const base = prefix.replace(/\/+$/, '');
+  if (prefix && !base) {
+    throw new Error(`Invalid prefix '${prefix}' — omit the prefix to deploy to the bucket root`);
+  }
+
+  client ??= new S3Client({});
   const queue = new PQueue({ concurrency });
 
   const files = [];
@@ -62,8 +80,7 @@ export async function deploy(outDir, bucket, {
   const uploadedKeys = new Set();
 
   await Promise.all(files.map(async filePath => {
-    const rel = relative(outDir, filePath);
-    const key = prefix ? `${prefix}/${rel}` : rel;
+    const key = s3Key(base, relative(outDir, filePath));
 
     await queue.add(async () => {
       const body = await readFile(filePath);
@@ -87,7 +104,9 @@ export async function deploy(outDir, bucket, {
     do {
       const resp = await client.send(new ListObjectsV2Command({
         Bucket: bucket,
-        Prefix: prefix || undefined,
+        // S3 matches Prefix as a plain string: 'calc' would also list, and so
+        // delete, 'calc2/...'. The trailing '/' limits it to this deployment.
+        Prefix: base ? `${base}/` : undefined,
         ContinuationToken: token,
       }));
       for (const obj of resp.Contents ?? []) {

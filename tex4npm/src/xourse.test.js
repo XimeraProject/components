@@ -235,6 +235,7 @@ describe('emitScopedCopies', () => {
       '<html><head><meta name="dependency" content="hash demo.tex">' +
       '<link rel="stylesheet" href="ximera.css"></head>' +
       '<body><p>demo</p><img src="demo-figure0.svg"></body></html>');
+    await writeFile(path.join(outDir, 'demo-figure0.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
     await writeFile(path.join(outDir, 'sample.html'),
       '<html><head><link rel="stylesheet" href="ximera.css"></head>' +
       '<body><p>sample</p></body></html>');

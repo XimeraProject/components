@@ -11,7 +11,7 @@
 import { _resetMounts } from './mounts.js';
 import { _resetReducers } from './update.js';
 import { _resetRenderPlugins } from './render.js';
-import { _resetBoot, _getModel, _getAgent, dispatch, boot } from './boot.js';
+import { _resetBoot, _getModel, _getAgent, _getMountErrors, dispatch, boot } from './boot.js';
 
 // ─── Mock agent ────────────────────────────────────────────────────────────
 
@@ -121,6 +121,11 @@ export async function mountFixture(html, options = {}) {
     mountResetControl: options.mountResetControl !== false,
   });
   await bootPromise;
+  // In production boot() logs a throwing mount and keeps going so the rest
+  // of the page still works. Under test a throwing mount is a failure:
+  // surface the first one to the caller.
+  const [failed] = _getMountErrors();
+  if (failed) throw failed.error;
   return { agent, dispatch };
 }
 

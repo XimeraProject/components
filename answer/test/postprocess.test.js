@@ -198,6 +198,52 @@ describe('extractAnswerBlanks', () => {
     const ids = $('.answer.respondable').map((_, el) => $(el).attr('id')).toArray();
     assert.equal(new Set(ids).size, 2);
   });
+
+  // Current TeX4ht emits span.mathjax-block for \[...\] and
+  // mathjax-env for AMS environments. Keep both element shapes working.
+  for (const [tag, cls] of [
+    ['span', 'mathjax-block'],
+    ['div', 'mathjax-env mathjax-align'],
+    ['span', 'mathjax-env mathjax-equation'],
+  ]) {
+    it('extracts answers from ' + tag + '.' + cls, () => {
+      const raw = cls.includes('mathjax-env')
+        ? '\\begin{align} x&=\\answer{2}\\\\ y&=\\answer{3}\\end{align}'
+        : '\\[\\frac{1}{2}=\\answer{\\frac{1}{2}}\\]';
+      const markup = '<' + tag + ' class="' + cls + '">' + raw + '</' + tag + '>';
+      const $ = load(tag === 'span' ? '<p>Before ' + markup + ' after</p>' : markup);
+      extractAnswerBlanks($);
+      const answers = $('.answer.respondable');
+      const values = answers.map((_, el) => $(el).attr('data-correct-text')).toArray();
+      assert.deepEqual(values, cls.includes('mathjax-env') ? ['2', '3'] : ['\\frac{1}{2}']);
+      const math = $('.' + cls.split(' ')[0]);
+      assert.equal(math.length, 1);
+      assert.ok(!math.html().includes('\\answer'));
+      assert.equal(math.parent().prop('tagName').toLowerCase(), tag);
+      assert.ok(math.parent().hasClass('ximera-math-with-answers'));
+      assert.equal(math.parent().children('.answer.respondable').length, answers.length);
+      if (tag === 'span') assert.equal(math.parent().parent().prop('tagName'), 'P');
+      for (const el of answers.toArray()) {
+        assert.ok(math.html().includes('\\cssId{' + $(el).attr('data-placeholder-id') + '}'));
+      }
+    });
+  }
+
+  it('extracts every answer in display matrices and nested mathematical arguments', () => {
+    const $ = load('<span class="mathjax-block">\\[\\begin{pmatrix}' +
+      '\\answer{1}&amp;\\answer{2}\\\\\\answer{3}&amp;\\answer{4}' +
+      '\\end{pmatrix}\\]</span>' +
+      '<span class="mathjax-block">\\[\\frac{\\answer{1}}{2}+x^{\\answer{2}}\\]</span>');
+    extractAnswerBlanks($);
+    assert.deepEqual($('.answer.respondable').map((_, el) =>
+      $(el).attr('data-correct-text')).toArray(), ['1','2','3','4','1','2']);
+    const ids = $('.answer.respondable').map((_, el) => $(el).attr('id')).toArray();
+    assert.equal(new Set(ids).size, 6);
+    $('.mathjax-block').each((_, el) => {
+      assert.ok(!$(el).html().includes('\\answer'));
+    });
+  });
+
 });
 
 describe('injectMathJaxHtmlExtension', () => {

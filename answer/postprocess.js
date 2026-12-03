@@ -123,7 +123,12 @@ export function parseAnswerOptions(raw) {
 export function extractAnswerBlanks($) {
   let counter = 0;
 
-  $('span.mathjax-inline, div.mathjax-block').each((_, el) => {
+  // TeX4ht uses spans as well as divs for display math, and emits
+  // mathjax-env for AMS equation environments (align, gather, etc.).
+  // Match all supported raw-math containers before MathJax typesets them.
+  // Preserve the wrapper's element type: a span can sit inside a paragraph,
+  // whereas wrapping it in a div would invalidate that paragraph.
+  $('span.mathjax-inline, span.mathjax-block, div.mathjax-block, span.mathjax-env, div.mathjax-env').each((_, el) => {
     const isBlock = el.tagName.toLowerCase() === 'div';
     const $el = $(el);
     let html = $el.html();

@@ -10,13 +10,14 @@ import { dispatch } from '@ximera/core/kernel';
 
 async function loadWordChoice() {
   const url = new URL('../index.js', import.meta.url).href + `?c=${Math.random()}`;
-  await import(url);
+  return import(url);
 }
 
 async function setup(html, options) {
   resetKernel();
-  await loadWordChoice();
-  return mountFixture(html, options);
+  const mod = await loadWordChoice();
+  const mounted = await mountFixture(html, options);
+  return { ...mounted, mod };
 }
 
 const ohio = `
@@ -201,6 +202,124 @@ test('options preserve innerHTML of .choice spans (math-safe)', async () => {
   const opts = document.querySelectorAll('.ximera-word-option');
   assert.ok(opts[0].innerHTML.includes('mjx-container'), 'math HTML preserved in option');
   assert.ok(opts[1].innerHTML.includes('mjx-container'), 'math HTML preserved in option');
+});
+
+// ─── MathJax ordering ──────────────────────────────────────────────────────
+
+// A stand-in for MathJax 4 that runs on cue. finishStartup() does what
+// MathJax's first pass does to the math it collected when the pass began:
+// it renders each \(…\) in the page's .choice spans, and leaves alone any
+// copy made after that. Then startup.promise resolves. typesetPromise(els)
+// renders whatever \(…\) is still inside `els`. `log` records the order
+// and `typesetCalls` the elements each typesetPromise call was given.
+// Like MathJax, it replaces the math's text node in place.
+function stubMathJax() {
+  const log = [];
+  const typesetCalls = [];
+  let resolveStartup;
+  const typesetIn = (root) => {
+    for (const node of [...root.childNodes]) {
+      const tex = node.nodeType === 3 && node.textContent.match(/^\\\((.*)\\\)$/);
+      if (!tex) {
+        typesetIn(node);
+        continue;
+      }
+      const out = document.createElement('mjx-container');
+      out.textContent = tex[1];
+      node.replaceWith(out);
+    }
+  };
+  return {
+    log,
+    typesetCalls,
+    startup: { promise: new Promise((resolve) => { resolveStartup = resolve; }) },
+    async typesetPromise(els) {
+      log.push('typesetPromise');
+      typesetCalls.push(els);
+      els.forEach(typesetIn);
+    },
+    finishStartup() {
+      document.querySelectorAll('.choice').forEach(typesetIn);
+      log.push('startup done');
+      resolveStartup();
+    },
+  };
+}
+
+const mathChoices = `
+  <div class="problem-environment" id="problem-m" role="article">
+    <span class="word-choice" id="wc-m">
+      <span class="choice" id="m-a">\\(x^2\\)</span>
+      <span class="choice correct" id="m-b">\\(2x\\)</span>
+    </span>
+  </div>
+`;
+
+test('choices copied before MathJax has typeset the page are typeset after it has', async () => {
+  const mj = stubMathJax();
+  window.MathJax = mj;
+  try {
+    // A saved choice, so the display is filled at boot too.
+    const { mod } = await setup(mathChoices, {
+      initialPageState: { 'wc-m': { chosen: 'm-b', checked: 'm-b', correct: true, complete: true } },
+    });
+    const wc = document.getElementById('wc-m');
+    const panel = wc.querySelector('.ximera-word-select__panel');
+    const display = wc.querySelector('.ximera-word-select__display');
+    const opts = [...panel.querySelectorAll('.ximera-word-option')];
+
+    // The agent was ready before MathJax finished: the copies are raw TeX,
+    // and nothing has been sent to MathJax yet.
+    assert.equal(opts[0].innerHTML, '\\(x^2\\)');
+    assert.equal(display.innerHTML, '\\(2x\\)');
+    assert.deepEqual(mj.log, []);
+
+    mj.finishStartup();
+    await mod.mountReady();
+
+    // Typeset once, after MathJax's own pass, on exactly the copies.
+    // (Elements are compared with ok(), not deepEqual(): a failing
+    // deepEqual would try to print the whole happy-dom window.)
+    assert.deepEqual(mj.log, ['startup done', 'typesetPromise']);
+    const [els] = mj.typesetCalls;
+    assert.ok(els.length === 2 && els[0] === panel && els[1] === display,
+      'typesetPromise was given the panel and the display');
+    assert.equal(opts[0].innerHTML, '<mjx-container>x^2</mjx-container>');
+    assert.equal(opts[1].innerHTML, '<mjx-container>2x</mjx-container>');
+    assert.equal(display.innerHTML, '<mjx-container>2x</mjx-container>');
+  } finally {
+    delete window.MathJax;
+  }
+});
+
+test('waits for the MathJax script to replace the page\'s MathJax config', async () => {
+  // Until MathJax's script runs, window.MathJax is the page's config object.
+  window.MathJax = { tex: { packages: { '[+]': ['html'] } } };
+  try {
+    const { mod } = await setup(mathChoices);
+    const opt = document.querySelector('.ximera-word-option');
+    assert.equal(opt.innerHTML, '\\(x^2\\)');
+
+    const mj = stubMathJax();
+    window.MathJax = mj;
+    mj.finishStartup();
+    await mod.mountReady();
+
+    assert.deepEqual(mj.log, ['startup done', 'typesetPromise']);
+    assert.equal(opt.innerHTML, '<mjx-container>x^2</mjx-container>');
+  } finally {
+    delete window.MathJax;
+  }
+});
+
+test('a page without MathJax does not wait for it', async () => {
+  const { mod } = await setup(ohio);
+  const outcome = await Promise.race([
+    mod.mountReady().then(() => 'settled'),
+    new Promise((resolve) => setTimeout(() => resolve('still waiting'), 20)),
+  ]);
+  assert.equal(outcome, 'settled');
+  assert.equal(document.querySelector('.ximera-word-option').innerHTML, 'Cleveland');
 });
 
 test('panel is hidden by default; clicking trigger opens it', async () => {

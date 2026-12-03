@@ -11,7 +11,7 @@
     "xourse": "xourse.js"
   },
   "scripts": {
-    "test": "node --test 'test/**/*.test.js'"
+    "test": "node --test \"test/**/*.test.js\""
   },
   "devDependencies": {
     "cheerio": "^1.0.0"

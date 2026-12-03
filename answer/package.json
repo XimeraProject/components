@@ -16,7 +16,7 @@
     "postprocess": "postprocess.js"
   },
   "scripts": {
-    "test": "node --test 'test/**/*.test.js'"
+    "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
     "math-expressions": "2.0.0-alpha96"

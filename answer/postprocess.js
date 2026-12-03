@@ -123,7 +123,12 @@ export function parseAnswerOptions(raw) {
 export function extractAnswerBlanks($) {
   let counter = 0;
 
-  $('span.mathjax-inline, div.mathjax-block').each((_, el) => {
+  // tex4ht's mathjax mode emits three containers for raw TeX: inline math
+  // (span.mathjax-inline), \[…\] / $$…$$ (div.mathjax-block), and the AMS
+  // display environments — align, align*, equation, gather, … — as
+  // <div class="mathjax-env mathjax-align*">\begin{align*}…\end{align*}</div>
+  // with no nested .mathjax-block. All three need scanning.
+  $('span.mathjax-inline, div.mathjax-block, div.mathjax-env').each((_, el) => {
     const isBlock = el.tagName.toLowerCase() === 'div';
     const $el = $(el);
     let html = $el.html();

@@ -42,6 +42,28 @@ test('boot reuses an existing #ximera-page-controls container', async () => {
   assert.equal(controls.length, 1);
 });
 
+// ─── Status live region ────────────────────────────────────────────────────
+
+test('boot creates the empty status live region before components mount', async () => {
+  resetKernel();
+  let regionAtMount = null;
+  register('.a', () => { regionAtMount = document.getElementById('ximera-status'); },
+    { answerable: true });
+  await mountFixture(
+    `<div class="problem-environment" id="p-1"><span class="a" id="a-1"></span></div>`,
+    { initialPageState: {
+      'p-1': { available: true, complete: true, experienced: true },
+      'a-1': { checked: '17', correct: true, complete: true },
+    } }
+  );
+  const regions = document.querySelectorAll('[role="status"]');
+  assert.equal(regions.length, 1);
+  assert.equal(regions[0], regionAtMount);
+  assert.equal(regions[0].getAttribute('aria-live'), 'polite');
+  // Restoring a checked answer is not an event — nothing is announced.
+  assert.equal(regions[0].textContent, '');
+});
+
 test('reset button click dispatches RESET_WORK after confirmation', async () => {
   resetKernel();
   const { agent } = await mountFixture(

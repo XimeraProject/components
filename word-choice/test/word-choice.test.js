@@ -214,3 +214,24 @@ test('panel is hidden by default; clicking trigger opens it', async () => {
   assert.equal(panel.hidden, false);
   assert.equal(widget.getAttribute('aria-expanded'), 'true');
 });
+
+// ─── Screen-reader announcements (WCAG 4.1.3 Status Messages) ──────────────
+
+const spoken = () => document.getElementById('ximera-status').textContent;
+
+test('announce: selecting announces the result; opening and restoring do not', async () => {
+  await setup(ohio);
+  const wc = document.getElementById('wc-1');
+  assert.equal(spoken(), '');
+  getWidget(wc).click();             // open the panel — no selection yet
+  assert.equal(spoken(), '');
+  selectChoice(wc, 'c-a');
+  assert.equal(spoken(), 'Incorrect, try again');
+  selectChoice(wc, 'c-b');
+  assert.equal(spoken(), 'Correct');
+
+  const saved = JSON.parse(JSON.stringify(inspect().model));
+  await setup(ohio, { initialPageState: saved });
+  assert.equal(inspect().model['wc-1'].correct, true);
+  assert.equal(spoken(), '');
+});

@@ -48,8 +48,34 @@ export function parseFormattedInput(format, input) {
   }
   if (format === 'string') return input;
   // default: expression
-  try { return Expression.fromText(input); }
+  try { return Expression.fromText(scriptBracesToParens(input)); }
   catch { try { return Expression.fromLatex(input); } catch { return undefined; } }
+}
+
+// math-expressions' text grammar reads {…} as a set and does not throw, so
+// LaTeX-style grouping after ^ or _ ("x^{2}", "e^{2x}", "a_{1}") comes back
+// with a *set* as the exponent and never reaches the fromLatex fallback.
+// That hits students who type the braces, and keys like \answer{e^{2x}}
+// that are read as text. A set is never meant in those positions, so turn
+// just those brace pairs into parentheses before the text parse. Braces
+// anywhere else ("{1,2}") still mean a set, and fromLatex still gets the
+// untouched input.
+function scriptBracesToParens(text) {
+  if (typeof text !== 'string' || !text.includes('{')) return text;
+  let out = '';
+  const closers = [];   // what each open `{` must be closed with
+  for (const ch of text) {
+    if (ch === '{') {
+      const grouping = /[\^_]\s*$/.test(out);
+      closers.push(grouping ? ')' : '}');
+      out += grouping ? '(' : '{';
+    } else if (ch === '}' && closers.length > 0) {
+      out += closers.pop();
+    } else {
+      out += ch;
+    }
+  }
+  return out;
 }
 
 // Prefer MathML for the correct side when we're in expression mode and MathJax
@@ -392,7 +418,7 @@ async function updatePopover(input, popover, format) {
   // "syntax error" popover.
   let latex;
   try {
-    latex = Expression.fromText(text).tex();
+    latex = Expression.fromText(scriptBracesToParens(text)).tex();
   } catch {
     try {
       latex = Expression.fromLatex(text).tex();

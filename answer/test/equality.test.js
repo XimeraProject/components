@@ -32,6 +32,49 @@ for (const [response, correctText, format, tolerance, expected, label] of rows) 
   });
 }
 
+// ─── LaTeX-style braces after ^ and _ ──────────────────────────────────────
+//
+// math-expressions' text grammar reads {…} as a set, so "x^{2}" used to
+// parse as x raised to the set {2} — on the student side, and on the key
+// side whenever the key is read as text (no MathML, or MathML that fromMml
+// rejects). Braces that follow ^ or _ are grouping; other braces are a set.
+
+// What MathJax 4's tex2mml returns for e^{2x}, minus the data-semantic-*
+// attributes. fromMml throws on the invisible-times <mo>, so this key is
+// read from correctText.
+const E_2X_MML =
+  '<math xmlns="http://www.w3.org/1998/Math/MathML" data-latex="e^{2x}">' +
+  '<msup data-latex="e^{2x}"><mi data-latex="e">e</mi>' +
+  '<mrow data-mjx-texclass="ORD" data-latex="{2x}">' +
+  '<mn data-latex="2">2</mn><mo>&#x2062;</mo><mi data-latex="x">x</mi>' +
+  '</mrow></msup></math>';
+
+const braceRows = [
+  // [response, correctText, correctMathml, expected, label]
+  ['x^{2}', 'x^2', '', true, 'student braces the exponent'],
+  ['x^2', 'x^{2}', '', true, 'key braces the exponent'],
+  ['x^{2}', 'x^{2}', '', true, 'both brace the exponent'],
+  ['e^{2x}', 'e^(2x)', '', true, 'multi-token exponent'],
+  ['e^(2x)', 'e^{2x}', E_2X_MML, true, 'key read as text after fromMml throws'],
+  ['e^{2x}', 'e^{2x}', E_2X_MML, true, 'student copies the key'],
+  ['e^{x^{2}}', 'e^(x^2)', '', true, 'nested braces'],
+  ['x^ {2}', 'x^2', '', true, 'space before the brace'],
+  ['a_{1}', 'a_1', '', true, 'braced subscript'],
+  ['x^{2}+\\sqrt{2}', 'x^2+\\sqrt{2}', '', true, 'input with a backslash still goes to fromLatex'],
+  ['x^{3}', 'x^2', '', false, 'wrong exponent stays wrong'],
+  ['x^{2}', 'x^{3}', '', false, 'wrong exponent stays wrong against a braced key'],
+  ['e^(3x)', 'e^{2x}', E_2X_MML, false, 'wrong exponent stays wrong on the text fallback'],
+  ['x^{2', 'x^2', '', false, 'unbalanced brace is unparseable'],
+  ['{1,2}', '\\{1,2\\}', '', true, 'braces elsewhere are still a set'],
+  ['(1,2)', '\\{1,2\\}', '', false, 'a tuple is not a set'],
+];
+
+for (const [response, correctText, correctMathml, expected, label] of braceRows) {
+  test(`braces: (${JSON.stringify(response)}, ${JSON.stringify(correctText)}${correctMathml ? ', MathML' : ''}) → ${expected}  // ${label}`, () => {
+    assert.equal(checkAnswer(response, correctText, undefined, undefined, correctMathml), expected);
+  });
+}
+
 // ─── MathML path ───────────────────────────────────────────────────────────
 //
 // When MathJax has parsed the authored correct-LaTeX at mount time, the

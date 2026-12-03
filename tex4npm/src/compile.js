@@ -48,6 +48,8 @@ export async function compile(texPath, config, { run = execa, warn = console.war
   // Only latex/pdflatex need the augmented TEXINPUTS to find staged .sty files.
   // tex4ht and t4ht use their own search paths and must not get a modified env.
   const latexEnv = { ...process.env, TEXINPUTS: makeTexInputs(config.tex4npmTexmf) };
+  // Avoid wrapping long staged package paths across multiple diagnostic lines.
+  if (!latexEnv.max_print_line) latexEnv.max_print_line = '1000';
   // latex exits 1 on recoverable warnings under -interaction=nonstopmode; reject:false
   // lets us continue. If no .dvi is produced, tex4ht will fail with a real error.
   const latexOpts = { cwd: dir, env: latexEnv, reject: false };
@@ -62,7 +64,10 @@ export async function compile(texPath, config, { run = execa, warn = console.war
     const lines = output.split(/\r?\n/);
     const diagnostic = lines.filter(line =>
       /^! |LaTeX Error:|Undefined control sequence|Emergency stop|Fatal error|\.tex:\d+:/.test(line));
-    const excerpt = (diagnostic.length ? diagnostic.slice(0, 20) : lines.slice(-20))
+    const warnings = lines.filter(line => /TeX4ht warning|LaTeX Warning:|Package .* Warning:/.test(line));
+    const excerpt = process.env.XM_TEX_DIAGNOSTICS === 'full' ? output :
+      (diagnostic.length ? diagnostic.slice(0, 20) :
+        warnings.length ? warnings.slice(0, 20) : lines.slice(-20))
       .join('\n').slice(0, 6000);
     warn(`  ! TeX process exited ${result.exitCode}: ${texPath} (${command}, ${pass})` +
       (excerpt ? '\n' + excerpt : ''));

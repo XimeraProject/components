@@ -30,7 +30,7 @@
     "latex/dist/**"
   ],
   "scripts": {
-    "test": "node --test 'test/**/*.test.js'",
+    "test": "node --test \"test/**/*.test.js\"",
     "build:latex": "cd latex && make",
     "prepare": "npm run build:latex"
   },

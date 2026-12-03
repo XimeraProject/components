@@ -259,6 +259,13 @@ async function mountPhaseB(el, dispatchFn) {
   input.type = 'text';
   input.className = 'ximera-answer-input';
   input.setAttribute('aria-label', 'answer');
+  // Phone keyboards capitalize and autocorrect text fields by default, and
+  // math-expressions is case-sensitive: "Sin(x)" reads as S*i*n*x and "X^2"
+  // is not x^2, so a correct answer typed on a phone is marked wrong.
+  input.setAttribute('autocapitalize', 'off');
+  input.setAttribute('autocorrect', 'off');
+  input.setAttribute('autocomplete', 'off');
+  input.setAttribute('spellcheck', 'false');
   input.dataset.answerId = el.id;
   // The placeholder is visibility:hidden so MathJax's phantom doesn't
   // paint over our chrome; the group re-declares visibility:visible so

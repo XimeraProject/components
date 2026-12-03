@@ -134,6 +134,17 @@ test('mount: creates one input, one check button, one popover per answer', async
   assert.equal(btn.getAttribute('aria-label'), 'check work');
 });
 
+test('mount: input turns off phone autocapitalize, autocorrect and spellcheck', async () => {
+  // math-expressions is case-sensitive, so a phone capitalizing "sin(x)" to
+  // "Sin(x)" would turn a correct answer into a wrong one.
+  await setup(oneIntFixture());
+  const input = document.querySelector('.ximera-answer-input');
+  assert.equal(input.getAttribute('autocapitalize'), 'off');
+  assert.equal(input.getAttribute('autocorrect'), 'off');
+  assert.equal(input.getAttribute('autocomplete'), 'off');
+  assert.equal(input.getAttribute('spellcheck'), 'false');
+});
+
 // ─── 2. Correct integer completes the problem ──────────────────────────────
 
 test('correct integer answer completes the problem, disables input, Check turns green', async () => {

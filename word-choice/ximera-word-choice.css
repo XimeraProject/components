@@ -61,7 +61,13 @@
 .ximera-word-option:hover,
 .ximera-word-option:focus {
   background: #f0f4ff;
-  outline: none;
+}
+
+/* Keyboard focus needs more than the faint hover tint. Inset, because the
+   panel clips its overflow. */
+.ximera-word-option:focus {
+  outline: var(--ximera-focus-ring, 2px solid #005fcc);
+  outline-offset: -2px;
 }
 
 .ximera-word-option[aria-selected="true"] {
@@ -80,4 +86,29 @@
 .word-choice[data-state~="attempted"] .ximera-word-select {
   border-color: var(--ximera-color-incorrect, #c62828);
   background: var(--ximera-color-incorrect-bg, #ffebee);
+}
+
+/* Right or wrong must not be told by color alone: the same ✓ / ✗ glyphs
+   the Check buttons show (see ximera-core.css), before the chosen word.
+   The second `content` gives the glyph empty alternative text, so a
+   screen reader doesn't read the icon-font character; browsers without
+   that syntax keep the first. */
+.word-choice[data-state~="correct"] .ximera-word-select::before,
+.word-choice[data-state~="attempted"] .ximera-word-select::before {
+  font-family: "Font Awesome 6 Free";
+  font-weight: 900;
+  font-style: normal;
+  font-size: 0.85em;
+}
+
+.word-choice[data-state~="correct"] .ximera-word-select::before {
+  content: "\f00c";                                          /* fa-check */
+  content: "\f00c" / "";
+  color: var(--ximera-color-correct, #2e7d32);
+}
+
+.word-choice[data-state~="attempted"] .ximera-word-select::before {
+  content: "\f00d";                                          /* fa-xmark */
+  content: "\f00d" / "";
+  color: var(--ximera-color-incorrect, #c62828);
 }

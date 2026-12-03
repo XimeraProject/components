@@ -66,6 +66,15 @@ test('spec example 1: bootstrap with empty pageState', async () => {
   assert.equal(display.textContent, '—');
 });
 
+test('the combobox has an accessible name and points at its listbox', async () => {
+  await setup(ohio);
+  const widget = getWidget(document.getElementById('wc-1'));
+  assert.equal(widget.getAttribute('aria-label'), 'Choose an answer');
+  const panel = widget.querySelector('[role="listbox"]');
+  assert.equal(panel.id, 'wc-1-listbox');
+  assert.equal(widget.getAttribute('aria-controls'), panel.id);
+});
+
 test('spec example 2: select incorrect option → attempted', async () => {
   const { agent } = await setup(ohio);
   selectChoice(document.getElementById('wc-1'), 'c-a');

@@ -40,6 +40,13 @@ test('spec 1: bootstrap fresh — check button appended once', async () => {
   assert.equal(document.querySelectorAll('.ximera-check-btn').length, 1);
 });
 
+test('the choices form a named group', async () => {
+  await setup(primes);
+  const sa = document.getElementById('sa-1');
+  assert.equal(sa.getAttribute('role'), 'group');
+  assert.equal(sa.getAttribute('aria-label'), 'Select all that apply');
+});
+
 test('spec 2: toggle c-a and c-c, check → correct + complete, Check flips to correct badge', async () => {
   const { agent } = await setup(primes);
   toggle('c-a'); toggle('c-c'); check();

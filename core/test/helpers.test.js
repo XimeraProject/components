@@ -149,6 +149,28 @@ test('wireChoiceList — role=checkbox sets group + checkbox roles', () => {
   assert.equal(container.querySelector('.choice').getAttribute('role'), 'checkbox');
 });
 
+test('wireChoiceList — names the group, unless it already has a name', () => {
+  const wire = (container, role, label) => wireChoiceList(container, () => {}, {
+    role, label, buildMessage: () => ({ type: 'x' }),
+  });
+  const radios = document.createElement('div');
+  wire(radios, 'radio');
+  assert.equal(radios.getAttribute('aria-label'), 'Choose one');
+
+  const boxes = document.createElement('div');
+  wire(boxes, 'checkbox');
+  assert.equal(boxes.getAttribute('aria-label'), 'Select all that apply');
+
+  const custom = document.createElement('div');
+  wire(custom, 'radio', 'Pick a prime');
+  assert.equal(custom.getAttribute('aria-label'), 'Pick a prime');
+
+  const labelled = document.createElement('div');
+  labelled.setAttribute('aria-labelledby', 'prompt-1');
+  wire(labelled, 'radio');
+  assert.equal(labelled.hasAttribute('aria-label'), false);
+});
+
 test('wireChoiceList — Enter and Space activate a choice', () => {
   const container = document.createElement('div');
   container.innerHTML = '<span class="choice" id="c1">A</span>';

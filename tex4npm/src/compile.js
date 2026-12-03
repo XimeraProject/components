@@ -22,8 +22,18 @@ const TEX4HT_PREAMBLE =
   '\\def\\csname tex4ht\\endcsname{#1,html}\\def\\HCode####1{\\documentstyle[tex4ht,}' +
   '\\@ifnextchar[{\\HCode}{\\documentstyle[tex4ht]}}}\\makeatother\\HCode ';
 
+// Modern make4ht startup, retaining its HCode/documentstyle bootstrap.
+// Opt in until this path is verified against Ximera's real TeX fixtures.
+const EARLY_TEX4HT_PREAMBLE =
+  '\\makeatletter\\def\\HCode{\\futurelet\\HCode\\HChar}' +
+  '\\def\\HChar{\\ifx"\\HCode\\def\\HCode"##1"{\\Link##1}\\expandafter\\HCode\\else\\expandafter\\Link\\fi}' +
+  '\\def\\Link#1.a.b.c.{\\let\\HCode\\documentstyle\\def\\documentstyle{\\let\\documentstyle\\HCode\\expandafter' +
+  '\\def\\csname tex4ht\\endcsname{#1,html}\\def\\HCode####1{\\documentstyle[tex4ht,}' +
+  '\\@ifnextchar[{\\HCode}{\\documentstyle[tex4ht]}}\\RequirePackage[#1,html]{tex4ht}}\\makeatother\\HCode ';
+
 // Build the single latex argument that injects tex4ht.sty and inputs the file.
-export function tex4htArg(stem) {
+export function tex4htArg(stem, { early = false } = {}) {
+  if (early) return `${EARLY_TEX4HT_PREAMBLE}${TEX_CONFIG}.a.b.c.\\input{${stem}}`;
   return `${TEX4HT_PREAMBLE}${TEX_CONFIG}.a.b.c.\\input ${stem}`;
 }
 
@@ -85,7 +95,7 @@ export async function compile(texPath, config, { run = execa, warn = console.war
 
   // latex passes with tex4ht.sty injection (2 or 3, per config.passes)
   for (let i = 0; i < config.passes; i++) {
-    await runLatex('latex', [...LATEX_FLAGS, tex4htArg(stem)], `HTML pass ${i + 1}`);
+    await runLatex('latex', [...LATEX_FLAGS, tex4htArg(stem, { early: process.env.XM_TEX4HT_STARTUP === 'early' })], `HTML pass ${i + 1}`);
   }
 
   // tex4ht: DVI → HTML. Writes stem.lg listing its output files.

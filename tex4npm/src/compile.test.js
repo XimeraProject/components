@@ -38,6 +38,17 @@ describe('tex4htArg', () => {
   });
 });
 
+describe('early TeX4ht startup', () => {
+  it('retains the bootstrap but loads TeX4ht outside the class hook', () => {
+    const arg = tex4htArg('stem', { early: true });
+    assert.ok(arg.includes('\\def\\HCode{\\futurelet\\HCode\\HChar}'));
+    assert.ok(arg.includes('\\let\\HCode\\documentstyle'));
+    assert.ok(arg.includes('\\RequirePackage[#1,html]{tex4ht}'));
+    assert.ok(!arg.includes('@documentclasshook'));
+    assert.ok(arg.endsWith('ximera,charset=utf-8,-css.a.b.c.\\input{stem}'));
+  });
+});
+
 describe('makeTexInputs', () => {
   it('prepends the texmf path with recursive // suffix', () => {
     const result = makeTexInputs('/project/.tex4npm/texmf');

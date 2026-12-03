@@ -11,20 +11,11 @@ const LATEX_FLAGS = [
   '-file-line-error',
 ];
 
-// The tex4ht.sty injection preamble extracted verbatim from the htlatex script.
-// When passed as the sole argument to latex, it loads tex4ht.sty with the
-// ximera configuration via \@documentclasshook before \begin{document}.
-const TEX4HT_PREAMBLE =
-  '\\makeatletter\\def\\HCode{\\futurelet\\HCode\\HChar}' +
-  '\\def\\HChar{\\ifx"\\HCode\\def\\HCode"##1"{\\Link##1}\\expandafter\\HCode\\else\\expandafter\\Link\\fi}' +
-  '\\def\\Link#1.a.b.c.{\\g@addto@macro\\@documentclasshook{\\RequirePackage[#1,html]{tex4ht}}' +
-  '\\let\\HCode\\documentstyle\\def\\documentstyle{\\let\\documentstyle\\HCode\\expandafter' +
-  '\\def\\csname tex4ht\\endcsname{#1,html}\\def\\HCode####1{\\documentstyle[tex4ht,}' +
-  '\\@ifnextchar[{\\HCode}{\\documentstyle[tex4ht]}}}\\makeatother\\HCode ';
-
-// Build the single latex argument that injects tex4ht.sty and inputs the file.
+// Load TeX4ht before the document class, as modern make4ht does.
+// The old htlatex documentclasshook runs after the class and misses package
+// hooks for packages required by the class (e.g. enumitem).
 export function tex4htArg(stem) {
-  return `${TEX4HT_PREAMBLE}${TEX_CONFIG}.a.b.c.\\input ${stem}`;
+  return `\\RequirePackage[${TEX_CONFIG},html]{tex4ht}\\input{${stem}}`;
 }
 
 // Build the TEXINPUTS value that prepends the staged .sty files.

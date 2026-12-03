@@ -49,7 +49,7 @@ export function parseFormattedInput(format, input) {
   if (format === 'string') return input;
   // default: expression
   try { return Expression.fromText(scriptBracesToParens(input)); }
-  catch { try { return Expression.fromLatex(input); } catch { return undefined; } }
+  catch { try { return Expression.fromLatex(dropTexStyle(input)); } catch { return undefined; } }
 }
 
 // math-expressions' text grammar reads {…} as a set and does not throw, so
@@ -78,16 +78,40 @@ function scriptBracesToParens(text) {
   return out;
 }
 
+// math-expressions' fromLatex throws "Unrecognized latex command" on \dfrac,
+// \tfrac and the style switches (\displaystyle, \textstyle, …), so a key
+// like \answer{\dfrac{6}{2}} had no parse at all and nothing a student typed
+// could match it. These only change how a formula is set, not what it means:
+// read \dfrac/\tfrac as \frac and drop the switches before the LaTeX parse.
+function dropTexStyle(tex) {
+  if (typeof tex !== 'string') return tex;
+  return tex
+    .replace(/\\[dt]frac(?![a-zA-Z])/g, '\\frac')
+    .replace(/\\(?:display|text|script|scriptscript)style(?![a-zA-Z])/g, '');
+}
+
 // Prefer MathML for the correct side when we're in expression mode and MathJax
 // gave us MathML for the authored LaTeX. MathML is MathJax's own parse of the
 // TeX source, so constructs math-expressions' own fromLatex can't handle
 // (macros, spacing, environments) round-trip cleanly through it. Falls back
 // to the text/latex path when no MathML is available or parsing fails.
 export function parseCorrect(format, correctText, correctMathml) {
+  correctMathml = mstyleToMrow(correctMathml);
   if ((format === undefined || format === 'expression') && correctMathml) {
     try { return Expression.fromMml(correctMathml); } catch { /* fall through */ }
   }
   return parseFormattedInput(format, correctText);
+}
+
+// MathJax writes \dfrac, \displaystyle and the other style switches as an
+// <mstyle> wrapper. math-expressions' fromMml doesn't know that element and,
+// instead of throwing, drops it together with everything inside it:
+// \dfrac{6}{2} comes back as a blank and \dfrac{x}{2}+1 as just +1 (so "1"
+// was accepted). An <mstyle> is an <mrow> with presentation attributes, so
+// hand it to fromMml as one.
+function mstyleToMrow(mml) {
+  if (typeof mml !== 'string') return mml;
+  return mml.replace(/<mstyle\b[^>]*>/g, '<mrow>').replace(/<\/mstyle>/g, '</mrow>');
 }
 
 export function checkAnswer(response, correctText, format, tolerance, correctMathml) {
@@ -421,7 +445,7 @@ async function updatePopover(input, popover, format) {
     latex = Expression.fromText(scriptBracesToParens(text)).tex();
   } catch {
     try {
-      latex = Expression.fromLatex(text).tex();
+      latex = Expression.fromLatex(dropTexStyle(text)).tex();
     } catch {
       popover.hidden = true;
       return;

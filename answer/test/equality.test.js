@@ -75,6 +75,65 @@ for (const [response, correctText, correctMathml, expected, label] of braceRows)
   });
 }
 
+// ─── \dfrac, \tfrac and the style switches ─────────────────────────────────
+//
+// fromLatex throws on \dfrac, \tfrac and \displaystyle, and fromMml silently
+// drops the <mstyle> MathJax wraps them in — together with its contents.
+// The MathML below is MathJax 4's tex2mml output minus the data-semantic-*
+// attributes.
+
+const MJ = (body) => `<math xmlns="http://www.w3.org/1998/Math/MathML">${body}</math>`;
+const DFRAC_6_2_MML = MJ(
+  '<mstyle displaystyle="true" data-latex="\\dfrac {6}{2}">' +
+  '<mfrac><mn data-latex="6">6</mn><mn data-latex="2">2</mn></mfrac></mstyle>');
+const DFRAC_X_2_PLUS_1_MML = MJ(
+  '<mstyle displaystyle="true" data-latex="\\dfrac {x}{2}">' +
+  '<mfrac><mi data-latex="x">x</mi><mn data-latex="2">2</mn></mfrac></mstyle>' +
+  '<mo data-latex="+">+</mo><mn data-latex="1">1</mn>');
+// \displaystyle inside a group: the <mstyle> sits in an <mrow>.
+const DISPLAYSTYLE_HALF_MML = MJ(
+  '<mrow data-mjx-texclass="ORD"><mstyle displaystyle="true">' +
+  '<mfrac data-latex="\\frac {1}{2}"><mn data-latex="1">1</mn><mn data-latex="2">2</mn></mfrac>' +
+  '</mstyle></mrow>');
+// <mstyle> plus an invisible-times <mo>: fromMml throws, so the key is read
+// from correctText and has to survive fromLatex.
+const DFRAC_2X_3_MML = MJ(
+  '<mstyle displaystyle="true" data-latex="\\dfrac {2x}{3}"><mfrac>' +
+  '<mrow data-latex="2x"><mn data-latex="2">2</mn><mo>&#x2062;</mo><mi data-latex="x">x</mi></mrow>' +
+  '<mn data-latex="3">3</mn></mfrac></mstyle>');
+
+const styleRows = [
+  // [response, correctText, correctMathml, expected, label]
+  ['3', '\\dfrac{6}{2}', '', true, '\\dfrac key, TeX source'],
+  ['3', '\\dfrac {6}{2}', '', true, '\\dfrac key as tex4ht spaces it'],
+  ['6/2', '\\dfrac{6}{2}', '', true, 'unsimplified answer to a \\dfrac key'],
+  ['1/2', '\\tfrac{1}{2}', '', true, '\\tfrac key'],
+  ['1/2', '\\displaystyle\\frac{1}{2}', '', true, '\\displaystyle key'],
+  ['0.5', '\\displaystyle \\frac {1}{2}', '', true, '\\displaystyle key as tex4ht spaces it'],
+  ['1/2', '\\textstyle \\frac{1}{2}', '', true, '\\textstyle key'],
+  ['x/2+1', '\\dfrac{x}{2}+1', '', true, '\\dfrac inside a longer key'],
+  ['\\dfrac{1}{2}', '1/2', '', true, 'student types \\dfrac'],
+  ['2', '\\dfrac{6}{2}', '', false, 'wrong answer to a \\dfrac key'],
+  ['1/3', '\\tfrac{1}{2}', '', false, 'wrong answer to a \\tfrac key'],
+  ['2', '\\displaystyle\\frac{1}{2}', '', false, 'wrong answer to a \\displaystyle key'],
+  ['\\dfrac{1}{3}', '1/2', '', false, 'wrong \\dfrac from a student'],
+  // correctText is deliberately 99 in the next rows: the MathML is what's read.
+  ['3', '99', DFRAC_6_2_MML, true, '<mstyle> key read from MathML'],
+  ['2', '99', DFRAC_6_2_MML, false, 'wrong answer to an <mstyle> key'],
+  ['99', '99', DFRAC_6_2_MML, false, 'MathML still wins over correctText'],
+  ['x/2+1', '99', DFRAC_X_2_PLUS_1_MML, true, '<mstyle> keeps its contents'],
+  ['1', '99', DFRAC_X_2_PLUS_1_MML, false, 'the fraction is not dropped'],
+  ['1/2', '99', DISPLAYSTYLE_HALF_MML, true, 'nested <mstyle>'],
+  ['2x/3', '\\dfrac {2x}{3}', DFRAC_2X_3_MML, true, '\\dfrac key read from TeX after fromMml throws'],
+  ['x/3', '\\dfrac {2x}{3}', DFRAC_2X_3_MML, false, 'wrong answer on that fallback'],
+];
+
+for (const [response, correctText, correctMathml, expected, label] of styleRows) {
+  test(`style: (${JSON.stringify(response)}, ${JSON.stringify(correctText)}${correctMathml ? ', MathML' : ''}) → ${expected}  // ${label}`, () => {
+    assert.equal(checkAnswer(response, correctText, undefined, undefined, correctMathml), expected);
+  });
+}
+
 // ─── MathML path ───────────────────────────────────────────────────────────
 //
 // When MathJax has parsed the authored correct-LaTeX at mount time, the

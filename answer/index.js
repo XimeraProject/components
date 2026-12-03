@@ -105,6 +105,16 @@ export function parseCorrect(format, correctText, correctMathml) {
   if ((format === undefined || format === 'expression') && correctMathml) {
     try { return Expression.fromMml(correctMathml); } catch { /* fall through */ }
   }
+  if (format === undefined || format === 'expression') {
+    // The key is authored TeX, so read it with the LaTeX grammar before the
+    // text-first order that suits what students type. This is the common
+    // case, not a rare fallback: MathJax 4's tex2mml marks every implied
+    // multiplication with <mo>&#x2062;</mo> (INVISIBLE TIMES) and fromMml
+    // throws on it, so keys like "n x^{n-1}" always end up here. The text
+    // grammar misreads TeX — "{(x+7)}^{2}" as a set squared, "re^{rx}" as
+    // the function re — and a wrong key marks correct answers wrong.
+    try { return Expression.fromLatex(dropTexStyle(correctText)); } catch { /* fall through */ }
+  }
   return parseFormattedInput(format, correctText);
 }
 

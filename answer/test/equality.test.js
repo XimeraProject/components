@@ -201,6 +201,63 @@ for (const [response, correctText, format, tolerance, expected, label] of number
   });
 }
 
+// ─── Keys that fall back to their TeX source ───────────────────────────────
+//
+// MathJax 4's tex2mml writes implied multiplication as <mo>&#x2062;</mo>
+// (INVISIBLE TIMES). fromMml throws on it, so any key with a product in it
+// is read from correctText — and that is TeX, so it has to go through the
+// LaTeX grammar first. The MathML below is tex2mml's output for each key,
+// minus the data-semantic-* attributes.
+
+const N_X_N_MINUS_1_MML = MJ(
+  '<mi data-latex="n">n</mi><mo>&#x2062;</mo><msup data-latex="x^{n-1}"><mi data-latex="x">x</mi>' +
+  '<mrow data-mjx-texclass="ORD" data-latex="{n-1}">' +
+  '<mi data-latex="n">n</mi><mo data-latex="-">&#x2212;</mo><mn data-latex="1">1</mn></mrow></msup>');
+const THREE_X_2_PLUS_1_MML = MJ(
+  '<mrow><mn data-latex="3">3</mn><mo>&#x2062;</mo><msup data-latex="x^{2}"><mi data-latex="x">x</mi>' +
+  '<mrow data-mjx-texclass="ORD" data-latex="{2}"><mn data-latex="2">2</mn></mrow></msup></mrow>' +
+  '<mo data-latex="+">+</mo><mn data-latex="1">1</mn>');
+const R_E_RX_MML = MJ(
+  '<mi data-latex="r">r</mi><mo>&#x2062;</mo><msup data-latex="e^{r x}"><mi data-latex="e">e</mi>' +
+  '<mrow data-mjx-texclass="ORD" data-latex="{r x}">' +
+  '<mi data-latex="r">r</mi><mo>&#x2062;</mo><mi data-latex="x">x</mi></mrow></msup>');
+const X7 =
+  '<mo data-latex="(" stretchy="false">(</mo>' +
+  '<mrow><mi data-latex="x">x</mi><mo data-latex="+">+</mo><mn data-latex="7">7</mn></mrow>' +
+  '<mo data-latex=")" stretchy="false">)</mo>';
+const GROUPED_SQUARE_MML = MJ(
+  '<mrow data-mjx-texclass="ORD" data-latex="{{(x+7)}^{2}}"><msup data-latex="{(x+7)}^{2}">' +
+  `<mrow data-mjx-texclass="ORD" data-latex="{(x+7)}">${X7}</mrow>` +
+  '<mrow data-mjx-texclass="ORD" data-latex="{2}"><mn data-latex="2">2</mn></mrow></msup></mrow>' +
+  `<mo data-latex="+">+</mo><mrow><mn data-latex="5">5</mn><mo>&#x2062;</mo><mrow>${X7}</mrow></mrow>` +
+  '<mo data-latex="+">+</mo><mn data-latex="4">4</mn>');
+const GROUPED_SQUARE = '{{(x+7)}^{2}}+5(x+7)+4';
+
+const texKeyRows = [
+  // [response, correctText, correctMathml, expected, label]
+  ['n x^(n-1)', 'n x^{n-1}', N_X_N_MINUS_1_MML, true, 'power rule key'],
+  ['nx^(n-1)', 'n x^{n-1}', N_X_N_MINUS_1_MML, true, 'same answer without the space'],
+  ['n x^{n-1}', 'n x^{n-1}', N_X_N_MINUS_1_MML, true, 'student copies the key'],
+  ['n x^n', 'n x^{n-1}', N_X_N_MINUS_1_MML, false, 'wrong exponent'],
+  ['e^(2x)', 'e^{2x}', E_2X_MML, true, 'exponential key'],
+  ['e^2x', 'e^{2x}', E_2X_MML, false, 'e^2 times x is not e^(2x)'],
+  ['3x^2+1', '3x^{2}+1', THREE_X_2_PLUS_1_MML, true, 'polynomial key'],
+  ['3x^2', '3x^{2}+1', THREE_X_2_PLUS_1_MML, false, 'missing term'],
+  ['r e^(r x)', 're^{rx}', R_E_RX_MML, true, 'key the text grammar reads as the function re'],
+  ['e^(r x)', 're^{rx}', R_E_RX_MML, false, 'missing factor'],
+  ['(x+7)^2+5(x+7)+4', GROUPED_SQUARE, GROUPED_SQUARE_MML, true, 'key with grouping braces'],
+  ['x^2+19x+88', GROUPED_SQUARE, GROUPED_SQUARE_MML, true, 'same key, expanded answer'],
+  ['(x+7)^2', GROUPED_SQUARE, GROUPED_SQUARE_MML, false, 'missing terms'],
+  ['(x+7)^2+5(x+7)+4', GROUPED_SQUARE, '', true, 'grouping braces without MathML'],
+  ['r e^(r x)', 're^{rx}', '', true, 're^{rx} without MathML'],
+];
+
+for (const [response, correctText, correctMathml, expected, label] of texKeyRows) {
+  test(`tex key: (${JSON.stringify(response)}, ${JSON.stringify(correctText)}${correctMathml ? ', MathML' : ''}) → ${expected}  // ${label}`, () => {
+    assert.equal(checkAnswer(response, correctText, undefined, undefined, correctMathml), expected);
+  });
+}
+
 // ─── MathML path ───────────────────────────────────────────────────────────
 //
 // When MathJax has parsed the authored correct-LaTeX at mount time, the

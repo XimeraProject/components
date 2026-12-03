@@ -66,7 +66,7 @@ export function renderHeader() {
         '<span class="ximera-course-title" data-empty=""></span>' +
         '<div class="ximera-nav-controls">' +
           '<div id="ximera-progress" class="ximera-progress" role="progressbar" ' +
-            'aria-label="Course progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">' +
+            'aria-label="Page progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">' +
             '<span class="ximera-progress-label">Progress</span>' +
             '<span class="ximera-progress-track"><span class="ximera-progress-fill"></span></span>' +
             '<span class="ximera-progress-value">0%</span>' +

@@ -1,7 +1,7 @@
 import { initialModel, modelToPageState } from './model.js';
 import { runReduce } from './update.js';
 import { render } from './render.js';
-import { calculateProgress } from './progress.js';
+import { gradableProgress } from './progress.js';
 import { getMounts } from './mounts.js';
 
 // The kernel's single model instance. Every dispatch reads-and-replaces this
@@ -40,8 +40,22 @@ export function dispatch(msg) {
     } finally {
       suppressPageStateEcho = false;
     }
-    agentRef.setProgress(calculateProgress(model));
+    reportProgress(agentRef);
   }
+}
+
+// Send the page's progress to the agent, and publish the same number on
+// <html data-ximera-progress> so page chrome (the @ximera/chrome navbar
+// bar) can show it without re-deriving it. The attribute is "" when
+// nothing on the page is gradable; the agent is sent 1 in that case
+// (the calculateProgress convention).
+function reportProgress(agent) {
+  const progress = gradableProgress(model);
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.ximeraProgress =
+      progress === null ? '' : String(progress);
+  }
+  agent.setProgress(progress ?? 1.0);
 }
 
 // boot(agent, options?): wire up the kernel to a Modulus agent (or a mock).
@@ -97,7 +111,7 @@ export async function boot(agent, options = {}) {
       // Persist the initial state so an offline/first-visit page still
       // reports its baseline progress.
       agent.setPageState(modelToPageState(model));
-      agent.setProgress(calculateProgress(model));
+      reportProgress(agent);
 
       resolve();
     });

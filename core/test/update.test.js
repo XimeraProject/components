@@ -267,3 +267,49 @@ test('propagateCorrectness uncovers blocker through no-answerable wrapper', () =
   // "become complete" to open its child — outer reaches through.
   assert.equal(model['inner'].available, true);
 });
+
+test('container completes when its only incomplete children have nothing to answer', () => {
+  resetAll();
+  register('.a', () => {}, { answerable: true });
+  document.body.innerHTML = `
+    <div class="theorem-like problem-environment example" id="ex">
+      <div class="problem-environment" id="inner">
+        <span class="a" id="a-1"></span>
+      </div>
+      <div class="theorem-like problem-environment explanation" id="exp">Why.</div>
+    </div>`;
+  let model = runReduce({}, { type: 'AGENT_READY_OFFLINE' });
+  model = { ...model, 'a-1': { complete: true } };
+  model = propagateCorrectness(model, 'inner');
+  assert.equal(model['inner'].complete, true);
+  assert.equal(model['ex'].complete, true);
+  // The explanation itself is never marked complete.
+  assert.equal(model['exp'].complete, false);
+});
+
+test('container still waits for every child that has an answerable', () => {
+  resetAll();
+  register('.a', () => {}, { answerable: true });
+  document.body.innerHTML = `
+    <div class="theorem-like problem-environment example" id="ex">
+      <div class="problem-environment" id="first"><span class="a" id="a-1"></span></div>
+      <div class="problem-environment" id="second"><span class="a" id="a-2"></span></div>
+    </div>`;
+  let model = runReduce({}, { type: 'AGENT_READY_OFFLINE' });
+  model = { ...model, 'a-1': { complete: true } };
+  model = propagateCorrectness(model, 'first');
+  assert.equal(model['first'].complete, true);
+  assert.equal(model['ex'].complete, false);
+});
+
+test('environment with nothing to answer anywhere inside never completes', () => {
+  resetAll();
+  register('.a', () => {}, { answerable: true });
+  document.body.innerHTML = `
+    <div class="theorem-like problem-environment theorem" id="thm">
+      <div class="theorem-like problem-environment proof" id="prf">Proof.</div>
+    </div>`;
+  let model = runReduce({}, { type: 'AGENT_READY_OFFLINE' });
+  model = propagateCorrectness(model, 'thm');
+  assert.equal(model['thm'].complete, false);
+});

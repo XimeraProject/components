@@ -28,9 +28,11 @@ export function tex4htArg(stem) {
 }
 
 // Build the TEXINPUTS value that prepends the staged .sty files.
-export function makeTexInputs(tex4npmTexmf) {
+// kpathsea separates search-path entries with the platform's path delimiter:
+// ':' on POSIX, ';' on Windows.
+export function makeTexInputs(tex4npmTexmf, delimiter = path.delimiter) {
   const existing = process.env.TEXINPUTS ?? '';
-  return `${tex4npmTexmf}//:${existing}`;
+  return `${tex4npmTexmf}//${delimiter}${existing}`;
 }
 
 

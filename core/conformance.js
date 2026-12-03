@@ -11,7 +11,7 @@
 import { _resetMounts } from './mounts.js';
 import { _resetReducers } from './update.js';
 import { _resetRenderPlugins } from './render.js';
-import { _resetBoot, _getModel, _getAgent, dispatch, boot } from './boot.js';
+import { _resetBoot, _getModel, _getAgent, _getMountErrors, dispatch, boot } from './boot.js';
 
 // ─── Mock agent ────────────────────────────────────────────────────────────
 
@@ -121,6 +121,11 @@ export async function mountFixture(html, options = {}) {
     mountResetControl: options.mountResetControl !== false,
   });
   await bootPromise;
+  // In production boot() logs a throwing mount and keeps going so the rest
+  // of the page still works. Under test a throwing mount is a failure:
+  // surface the first one to the caller.
+  const [failed] = _getMountErrors();
+  if (failed) throw failed.error;
   return { agent, dispatch };
 }
 
@@ -220,11 +225,26 @@ export function runConformance(testFn, spec) {
 
 // ─── Utilities ─────────────────────────────────────────────────────────────
 
+// Compare two models by value, ignoring key order at every depth.
 function assertModelsEqual(a, b) {
-  const norm = (m) => JSON.stringify(m, Object.keys(m).sort());
+  const norm = (m) => JSON.stringify(sortKeysDeep(m));
   if (norm(a) !== norm(b)) {
     throw new Error(
       `models differ:\n  a: ${JSON.stringify(a)}\n  b: ${JSON.stringify(b)}`
     );
   }
+}
+
+// A copy of `value` with every object's keys in sorted order. (A key array
+// passed as JSON.stringify's replacer is no substitute: it is an allow-list
+// applied at every depth, so it drops the entries' own keys and only the
+// top-level ids get compared.)
+function sortKeysDeep(value) {
+  if (Array.isArray(value)) return value.map(sortKeysDeep);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value).sort().map((k) => [k, sortKeysDeep(value[k])])
+    );
+  }
+  return value;
 }

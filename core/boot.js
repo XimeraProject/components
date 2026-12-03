@@ -3,6 +3,7 @@ import { runReduce } from './update.js';
 import { render } from './render.js';
 import { calculateProgress } from './progress.js';
 import { getMounts } from './mounts.js';
+import { statusRegion } from './helpers.js';
 
 // The kernel's single model instance. Every dispatch reads-and-replaces this
 // via runReduce. All updates flow through dispatch(), so this variable is
@@ -10,6 +11,11 @@ import { getMounts } from './mounts.js';
 let model = initialModel();
 let agentRef = null;
 let bootedOnce = false;
+
+// Mounts that threw during boot, as { selector, el, error }. boot() logs
+// each one and carries on; the conformance kit reads this list so a
+// throwing mount still fails a component's tests.
+let mountErrors = [];
 
 // The real @modulus-learning/agent emits `pagestate-changed` synchronously
 // on every setPageState call, including our own writes. Without this guard
@@ -85,8 +91,26 @@ export async function boot(agent, options = {}) {
 
       if (shouldMountReset) mountResetControl(confirmReset);
       if (typeof document !== 'undefined') {
+        // The live region must be in the DOM before anything is announced
+        // into it (see helpers.js), so create it ahead of the mounts.
+        statusRegion();
         for (const [selector, { mount }] of getMounts()) {
-          document.querySelectorAll(selector).forEach(el => mount(el, dispatch));
+          document.querySelectorAll(selector).forEach(el => {
+            // One component's bug must not take the page down with it.
+            // The real agent swallows exceptions thrown by its ready
+            // listener, so an uncaught throw here would silently skip the
+            // remaining mounts, the first render and the initial persist,
+            // leaving every problem that has answerables hidden
+            // (data-blocking is already stamped, data-state never is).
+            // Log the failure and move on to the next element.
+            try {
+              mount(el, dispatch);
+            } catch (error) {
+              mountErrors.push({ selector, el, error });
+              const where = el.id ? `#${el.id}` : `<${el.localName}>`;
+              console.error(`ximera-core: mount for selector "${selector}" threw on ${where}`, error);
+            }
+          });
         }
       }
 
@@ -157,6 +181,7 @@ export function _resetBoot() {
   model = initialModel();
   agentRef = null;
   bootedOnce = false;
+  mountErrors = [];
 }
 
 export function _getModel() {
@@ -165,4 +190,8 @@ export function _getModel() {
 
 export function _getAgent() {
   return agentRef;
+}
+
+export function _getMountErrors() {
+  return mountErrors;
 }

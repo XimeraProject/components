@@ -1,9 +1,11 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 
-// Matches \input{foo}, \activity{foo}, \include{foo}, \includeonly{foo}
-// with optional whitespace and an optional .tex extension in the argument.
-const DEP_RE = /\\(?:input|activity|include|includeonly)\s*\{([^}]+)\}/g;
+// Matches \input{foo}, \activity{foo}, \practice{foo}, \include{foo},
+// \includeonly{foo} with optional whitespace and an optional .tex extension in
+// the argument. \activity and \practice also take an optional [options]
+// argument before the file name (\newcommand{\activity}[2][] in xourse.cls).
+const DEP_RE = /\\(?:input|activity|practice|include|includeonly)\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}/g;
 const COMMENT_RE = /%.*/g;
 
 export function parseDeps(source) {

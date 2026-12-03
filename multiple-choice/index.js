@@ -16,7 +16,7 @@
 
 import {
   register, registerReducer, registerRender, readModel,
-  syncAnswerableState, createCheckButton, wireChoiceList,
+  syncAnswerableState, createCheckButton, wireChoiceList, withResultAnnouncement,
 } from '@ximera/core/kernel';
 import { initShuffleAtMount, shuffleInitReducer } from '@ximera/choice';
 
@@ -92,7 +92,7 @@ register('.multiple-choice', (el, dispatch) => {
   });
 
   el.appendChild(createCheckButton({
-    dispatch,
+    dispatch: withResultAnnouncement(dispatch, () => readModel()[el.id]),
     type: 'ximera-multiple-choice:CHECK',
     extras: { problemId: el.id },
     variant: 'full',

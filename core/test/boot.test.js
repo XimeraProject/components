@@ -42,6 +42,28 @@ test('boot reuses an existing #ximera-page-controls container', async () => {
   assert.equal(controls.length, 1);
 });
 
+// ─── Status live region ────────────────────────────────────────────────────
+
+test('boot creates the empty status live region before components mount', async () => {
+  resetKernel();
+  let regionAtMount = null;
+  register('.a', () => { regionAtMount = document.getElementById('ximera-status'); },
+    { answerable: true });
+  await mountFixture(
+    `<div class="problem-environment" id="p-1"><span class="a" id="a-1"></span></div>`,
+    { initialPageState: {
+      'p-1': { available: true, complete: true, experienced: true },
+      'a-1': { checked: '17', correct: true, complete: true },
+    } }
+  );
+  const regions = document.querySelectorAll('[role="status"]');
+  assert.equal(regions.length, 1);
+  assert.equal(regions[0], regionAtMount);
+  assert.equal(regions[0].getAttribute('aria-live'), 'polite');
+  // Restoring a checked answer is not an event — nothing is announced.
+  assert.equal(regions[0].textContent, '');
+});
+
 test('reset button click dispatches RESET_WORK after confirmation', async () => {
   resetKernel();
   const { agent } = await mountFixture(
@@ -135,4 +157,88 @@ test('setPageState echo does not re-enter dispatch (no infinite loop)', async ()
   assert.equal(model['p-1'].n, 1);
   // Exactly one setPageState per dispatch — the echo must not trigger another.
   assert.equal(agent.pageStateCalls.length, callsBefore + 1);
+});
+
+// A mount that throws must not abort boot. The real agent swallows
+// exceptions thrown by its ready listener, so without a guard around each
+// mount one broken component silently skips every later mount, the first
+// render and the initial persist — and every problem with answerables
+// stays hidden (data-blocking stamped, data-state never set).
+//
+// This test calls boot() directly rather than through mountFixture, which
+// deliberately rethrows mount errors (see the next test).
+test('a throwing mount is logged and the rest of boot still runs', { timeout: 5000 }, async () => {
+  resetKernel();
+  const mounted = [];
+  register('.widget', (el) => {
+    if (el.id === 'w-1') throw new Error('widget bug');
+    mounted.push(el.id);
+  });
+  register('.a', (el) => mounted.push(el.id), { answerable: true });
+  document.body.innerHTML = `
+    <div class="widget" id="w-1"></div>
+    <div class="widget" id="w-2"></div>
+    <div class="problem-environment" id="p-1">
+      <span class="a" id="a-1"></span>
+    </div>`;
+
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args);
+  const agent = createMockAgent();
+  try {
+    await boot(agent, { mountResetControl: false });
+  } finally {
+    console.error = originalError;
+  }
+
+  // Reported once, naming the selector and the element, with the error.
+  assert.equal(logged.length, 1);
+  assert.match(logged[0][0], /mount for selector "\.widget" threw on #w-1/);
+  assert.equal(logged[0][1].message, 'widget bug');
+
+  // The next element of the same selector and the next selector still mount.
+  assert.deepEqual(mounted, ['w-2', 'a-1']);
+
+  // The first render ran: the problem is available, not left hidden behind
+  // data-blocking with no data-state.
+  const problem = document.getElementById('p-1');
+  assert.equal(problem.hasAttribute('data-blocking'), true);
+  assert.equal(inspect().model['p-1'].available, true);
+  assert.equal(problem.dataset.state, 'available experienced');
+
+  // The initial persist ran.
+  assert.equal(agent.pageStateCalls.length, 1);
+  assert.deepEqual(agent.progressCalls, [0]);
+
+  // boot() resolved and went on to install the pagestate-changed listener.
+  agent.triggerPageStateChanged({
+    'p-1': { available: true, complete: true, experienced: true },
+  });
+  assert.equal(inspect().model['p-1'].complete, true);
+  assert.equal(problem.dataset.state, 'available complete experienced');
+});
+
+// Surviving a bad mount is for production pages. Under test a throwing
+// mount should still fail loudly, so mountFixture rethrows it once boot
+// has finished.
+test('mountFixture rejects with the error a mount threw', { timeout: 5000 }, async () => {
+  resetKernel();
+  register('.widget', () => { throw new Error('widget bug'); });
+
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    await assert.rejects(
+      () => mountFixture(`<div class="widget" id="w-1"></div>`),
+      /widget bug/
+    );
+  } finally {
+    console.error = originalError;
+  }
+
+  // The failure does not leak into the next fixture.
+  resetKernel();
+  await mountFixture(`<div class="problem-environment" id="p-1"></div>`);
+  assert.equal(inspect().model['p-1'].available, true);
 });

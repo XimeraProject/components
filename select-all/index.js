@@ -12,7 +12,7 @@
 
 import {
   register, registerReducer, registerRender, readModel,
-  syncAnswerableState, createCheckButton, wireChoiceList,
+  syncAnswerableState, createCheckButton, wireChoiceList, withResultAnnouncement,
 } from '@ximera/core/kernel';
 import { initShuffleAtMount, shuffleInitReducer } from '@ximera/choice';
 
@@ -96,7 +96,7 @@ register('.select-all', (el, dispatch) => {
   });
 
   el.appendChild(createCheckButton({
-    dispatch,
+    dispatch: withResultAnnouncement(dispatch, () => readModel()[el.id]),
     type: 'ximera-select-all:CHECK',
     extras: { problemId: el.id },
     variant: 'full',

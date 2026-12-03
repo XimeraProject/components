@@ -9,6 +9,9 @@ import {
   createCheckButton,
   createSubmitButton,
   wireChoiceList,
+  statusRegion,
+  announce,
+  withResultAnnouncement,
 } from '../helpers.js';
 
 // ─── answerableDataState ───────────────────────────────────────────────────
@@ -184,4 +187,97 @@ test('wireChoiceList — bad role rejects', () => {
     () => wireChoiceList(container, () => {}, { role: 'bogus', buildMessage: () => ({}) }),
     /radio.*checkbox/,
   );
+});
+
+// ─── Status announcements ──────────────────────────────────────────────────
+
+test('statusRegion — one polite role=status region, created once', () => {
+  document.body.innerHTML = '<p>content</p>';
+  const region = statusRegion();
+  assert.equal(region.id, 'ximera-status');
+  assert.equal(region.getAttribute('role'), 'status');
+  assert.equal(region.getAttribute('aria-live'), 'polite');
+  assert.equal(region.parentElement, document.body);
+  assert.equal(region.textContent, '');
+  assert.equal(statusRegion(), region);
+  assert.equal(document.querySelectorAll('[role="status"]').length, 1);
+});
+
+test('announce — puts the message in the region, creating it if needed', () => {
+  document.body.innerHTML = '';
+  announce('Correct');
+  const region = document.getElementById('ximera-status');
+  assert.ok(region);
+  assert.equal(region.textContent, 'Correct');
+  announce('Incorrect, try again');
+  assert.equal(region.textContent, 'Incorrect, try again');
+  assert.equal(region.childNodes.length, 1);
+});
+
+test('announce — a repeated message is a new node, not a no-op', () => {
+  document.body.innerHTML = '';
+  announce('Incorrect, try again');
+  const first = statusRegion().firstChild;
+  announce('Incorrect, try again');
+  const second = statusRegion().firstChild;
+  assert.notEqual(second, first);
+  assert.equal(first.isConnected, false);
+  assert.equal(statusRegion().textContent, 'Incorrect, try again');
+});
+
+// A one-entry stand-in for the kernel: `reduce` maps (entry, msg) → entry.
+function fakeKernel(reduce, initial) {
+  let entry = initial;
+  const sent = [];
+  return {
+    sent,
+    readEntry: () => entry,
+    dispatch: (msg) => { sent.push(msg); entry = reduce(entry, msg); },
+  };
+}
+const spoken = () => document.getElementById('ximera-status')?.textContent ?? '';
+
+test('withResultAnnouncement — dispatches the message and announces "Correct"', () => {
+  document.body.innerHTML = '';
+  const k = fakeKernel((e) => ({ ...e, checked: '17', correct: true }));
+  const check = withResultAnnouncement(k.dispatch, k.readEntry);
+  check({ type: 'x:CHECK', id: 'a-1' });
+  assert.deepEqual(k.sent, [{ type: 'x:CHECK', id: 'a-1' }]);
+  assert.equal(spoken(), 'Correct');
+});
+
+test('withResultAnnouncement — announces "Incorrect, try again", every time', () => {
+  document.body.innerHTML = '';
+  const k = fakeKernel((e) => ({ ...e, checked: '18', correct: false }));
+  const check = withResultAnnouncement(k.dispatch, k.readEntry);
+  check({ type: 'x:CHECK' });
+  assert.equal(spoken(), 'Incorrect, try again');
+  const first = statusRegion().firstChild;
+  check({ type: 'x:CHECK' });
+  assert.equal(spoken(), 'Incorrect, try again');
+  assert.notEqual(statusRegion().firstChild, first);
+});
+
+test('withResultAnnouncement — silent when the reducer ignored the check', () => {
+  document.body.innerHTML = '';
+  // Entry already holds an earlier wrong attempt; this check is a no-op
+  // (e.g. the input was emptied), so there is nothing new to report.
+  const k = fakeKernel((e) => e, { checked: '18', correct: false });
+  const check = withResultAnnouncement(k.dispatch, k.readEntry);
+  check({ type: 'x:CHECK' });
+  assert.equal(k.sent.length, 1);
+  assert.equal(spoken(), '');
+});
+
+test('withResultAnnouncement — silent when the entry changes without a result', () => {
+  document.body.innerHTML = '';
+  const k = fakeKernel((e) => ({ ...e, response: 'partial' }));
+  const send = withResultAnnouncement(k.dispatch, k.readEntry);
+  send({ type: 'x:INPUT' });
+  assert.equal(spoken(), '');
+});
+
+test('withResultAnnouncement — validation errors', () => {
+  assert.throws(() => withResultAnnouncement(null, () => ({})), /dispatch must be a function/);
+  assert.throws(() => withResultAnnouncement(() => {}, null), /readEntry must be a function/);
 });

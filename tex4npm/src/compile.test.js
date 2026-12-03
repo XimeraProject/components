@@ -29,7 +29,7 @@ describe('tex4htArg', () => {
   it('ends with the config string and \\input STEM', () => {
     const arg = tex4htArg('mystem');
     assert.ok(arg.includes('ximera,charset=utf-8,-css.a.b.c.'));
-    assert.ok(arg.endsWith('\\input mystem'));
+    assert.ok(arg.endsWith('\\input{mystem}'));
   });
 
   it('works correctly with a plain basename stem', () => {
@@ -38,9 +38,9 @@ describe('tex4htArg', () => {
   });
 });
 
-describe('early TeX4ht startup', () => {
+describe('TeX4ht startup', () => {
   it('retains the bootstrap but loads TeX4ht outside the class hook', () => {
-    const arg = tex4htArg('stem', { early: true });
+    const arg = tex4htArg('stem');
     assert.ok(arg.includes('\\def\\HCode{\\futurelet\\HCode\\HChar}'));
     assert.ok(arg.includes('\\let\\HCode\\documentstyle'));
     assert.ok(arg.includes('\\RequirePackage[#1,html]{tex4ht}'));
@@ -113,20 +113,13 @@ describe('compile call sequence', () => {
     assert.ok(latexCalls.every(c => c.args.includes('-recorder')));
   });
 
-  it('pins the activity jobname in early startup mode', async () => {
-    const orig = process.env.XM_TEX4HT_STARTUP;
-    process.env.XM_TEX4HT_STARTUP = 'early';
-    try {
-      const { calls, run } = makeRecorder();
-      await compile(makeTexPath(), BASE_CONFIG, { run });
-      const htmlCalls = calls.filter(c => c.cmd === 'latex');
-      assert.equal(htmlCalls.length, 2);
-      assert.ok(htmlCalls.every(c => c.args.includes('-jobname=stem')));
-      assert.ok(htmlCalls.every(c => c.args.at(-1) === tex4htArg('stem', { early: true })));
-    } finally {
-      if (orig === undefined) delete process.env.XM_TEX4HT_STARTUP;
-      else process.env.XM_TEX4HT_STARTUP = orig;
-    }
+  it('pins the author-selected jobname for every HTML pass', async () => {
+    const { calls, run } = makeRecorder();
+    await compile(makeTexPath(), BASE_CONFIG, { run });
+    const htmlCalls = calls.filter(c => c.cmd === 'latex');
+    assert.equal(htmlCalls.length, 2);
+    assert.ok(htmlCalls.every(c => c.args.includes('-jobname=stem')));
+    assert.ok(htmlCalls.every(c => c.args.at(-1) === tex4htArg('stem')));
   });
 
   it('passes -f/stem to tex4ht and t4ht', async () => {

@@ -11,20 +11,9 @@ const LATEX_FLAGS = [
   '-file-line-error',
 ];
 
-// The tex4ht.sty injection preamble extracted verbatim from the htlatex script.
-// When passed as the sole argument to latex, it loads tex4ht.sty with the
-// ximera configuration via \@documentclasshook before \begin{document}.
+// Modern make4ht startup: load tex4ht before the document class so its
+// package hooks apply to packages loaded by the class as well.
 const TEX4HT_PREAMBLE =
-  '\\makeatletter\\def\\HCode{\\futurelet\\HCode\\HChar}' +
-  '\\def\\HChar{\\ifx"\\HCode\\def\\HCode"##1"{\\Link##1}\\expandafter\\HCode\\else\\expandafter\\Link\\fi}' +
-  '\\def\\Link#1.a.b.c.{\\g@addto@macro\\@documentclasshook{\\RequirePackage[#1,html]{tex4ht}}' +
-  '\\let\\HCode\\documentstyle\\def\\documentstyle{\\let\\documentstyle\\HCode\\expandafter' +
-  '\\def\\csname tex4ht\\endcsname{#1,html}\\def\\HCode####1{\\documentstyle[tex4ht,}' +
-  '\\@ifnextchar[{\\HCode}{\\documentstyle[tex4ht]}}}\\makeatother\\HCode ';
-
-// Modern make4ht startup, retaining its HCode/documentstyle bootstrap.
-// Opt in until this path is verified against Ximera's real TeX fixtures.
-const EARLY_TEX4HT_PREAMBLE =
   '\\makeatletter\\def\\HCode{\\futurelet\\HCode\\HChar}' +
   '\\def\\HChar{\\ifx"\\HCode\\def\\HCode"##1"{\\Link##1}\\expandafter\\HCode\\else\\expandafter\\Link\\fi}' +
   '\\def\\Link#1.a.b.c.{\\let\\HCode\\documentstyle\\def\\documentstyle{\\let\\documentstyle\\HCode\\expandafter' +
@@ -32,9 +21,8 @@ const EARLY_TEX4HT_PREAMBLE =
   '\\@ifnextchar[{\\HCode}{\\documentstyle[tex4ht]}}\\RequirePackage[#1,html]{tex4ht}}\\makeatother\\HCode ';
 
 // Build the single latex argument that injects tex4ht.sty and inputs the file.
-export function tex4htArg(stem, { early = false } = {}) {
-  if (early) return `${EARLY_TEX4HT_PREAMBLE}${TEX_CONFIG}.a.b.c.\\input{${stem}}`;
-  return `${TEX4HT_PREAMBLE}${TEX_CONFIG}.a.b.c.\\input ${stem}`;
+export function tex4htArg(stem) {
+  return `${TEX4HT_PREAMBLE}${TEX_CONFIG}.a.b.c.\\input{${stem}}`;
 }
 
 // Build the TEXINPUTS value that prepends the staged .sty files.
@@ -94,13 +82,12 @@ export async function compile(texPath, config, { run = execa, warn = console.war
   await runLatex('pdflatex', [...LATEX_FLAGS, pdflatexArg], 'PDF pass');
 
   // latex passes with tex4ht.sty injection (2 or 3, per config.passes)
-  const early = process.env.XM_TEX4HT_STARTUP === 'early';
   // With early startup the first file TeX opens may be a package, not the
   // activity. Explicitly retain the activity's jobname for downstream tools.
-  const htmlFlags = early ? [...LATEX_FLAGS, '-jobname=' + stem] : LATEX_FLAGS;
+  const htmlFlags = [...LATEX_FLAGS, '-jobname=' + stem];
   for (let i = 0; i < config.passes; i++) {
-    const result = await runLatex('latex', [...htmlFlags, tex4htArg(stem, { early })], `HTML pass ${i + 1}`);
-    if (early && process.env.XM_TEX_DIAGNOSTICS === 'full' && result.exitCode === 0) {
+    const result = await runLatex('latex', [...htmlFlags, tex4htArg(stem)], `HTML pass ${i + 1}`);
+    if (process.env.XM_TEX_DIAGNOSTICS === 'full' && result.exitCode === 0) {
       // A zero exit alone does not establish that the expected DVI exists.
       // Keep the transcript available even when TeX reports success.
       console.log([result.stdout, result.stderr].filter(Boolean).join('\n'));

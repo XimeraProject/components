@@ -48,6 +48,13 @@ test('spec 1: bootstrap fresh — check button appended once', async () => {
   assert.equal(model['p-1'].available, true);
 });
 
+test('the choices form a named radio group', async () => {
+  await setup(primes);
+  const mc = document.getElementById('mc-1');
+  assert.equal(mc.getAttribute('role'), 'radiogroup');
+  assert.equal(mc.getAttribute('aria-label'), 'Choose one');
+});
+
 test('spec 2: incorrect submission → attempted, choice eliminated', async () => {
   await setup(primes);
   clickChoice('c-a');

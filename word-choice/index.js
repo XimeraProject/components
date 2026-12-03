@@ -112,6 +112,9 @@ register('.word-choice', (el, dispatch) => {
   const widget = document.createElement('span');
   widget.className = 'ximera-word-select';
   widget.setAttribute('role', 'combobox');
+  // A combobox's name comes only from a label, never from its content.
+  widget.setAttribute('aria-label', 'Choose an answer');
+  widget.setAttribute('aria-controls', `${el.id}-listbox`);
   widget.setAttribute('aria-haspopup', 'listbox');
   widget.setAttribute('aria-expanded', 'false');
   widget.setAttribute('aria-disabled', 'false');
@@ -129,6 +132,7 @@ register('.word-choice', (el, dispatch) => {
 
   const panel = document.createElement('span');
   panel.className = 'ximera-word-select__panel';
+  panel.id = `${el.id}-listbox`;
   panel.setAttribute('role', 'listbox');
   panel.hidden = true;
 

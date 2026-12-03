@@ -52,6 +52,67 @@ export function syncAnswerableState(containerEl, entry, buttonEl = null) {
   if (buttonEl) buttonEl.dataset.state = s;
 }
 
+// ─── Status announcements ──────────────────────────────────────────────────
+
+// The page's one live region for status messages (WCAG 4.1.3 Status
+// Messages): a visually hidden role="status" element at the end of
+// <body>. A screen reader speaks whatever is put in it, politely — after
+// the current utterance, without moving focus.
+//
+// boot() creates the region before any component mounts, because assistive
+// technology only watches live regions that already exist when their
+// content changes. announce() recreates it if the body has been replaced
+// since.
+export function statusRegion() {
+  let region = document.getElementById('ximera-status');
+  if (!region) {
+    region = document.createElement('div');
+    region.id = 'ximera-status';
+    region.setAttribute('role', 'status');
+    region.setAttribute('aria-live', 'polite');
+    document.body.appendChild(region);
+  }
+  return region;
+}
+
+// Have screen readers speak `message`. The text goes in as a fresh node
+// each time, so announcing the same message twice in a row (two wrong
+// answers) is a new addition both times rather than no change.
+export function announce(message) {
+  if (typeof document === 'undefined') return;
+  const line = document.createElement('span');
+  line.textContent = message;
+  statusRegion().replaceChildren(line);
+}
+
+// Wrap a pilot's dispatch for the message that checks an answer, so the
+// outcome is announced: "Correct" or "Incorrect, try again", from the
+// same entry → state mapping the container's data-state uses.
+//
+// `readEntry` returns the answerable's current model entry (typically
+// `() => readModel()[el.id]`). The announcement is made only when the
+// dispatch replaced that entry — a check the reducer ignored (nothing
+// entered, already correct) says nothing — and only for messages sent
+// through the wrapper. Typing, restored page state, and server-pushed
+// state all go through the plain dispatch, so they stay silent.
+export function withResultAnnouncement(dispatch, readEntry) {
+  if (typeof dispatch !== 'function') {
+    throw new Error('withResultAnnouncement: dispatch must be a function');
+  }
+  if (typeof readEntry !== 'function') {
+    throw new Error('withResultAnnouncement: readEntry must be a function');
+  }
+  return (msg) => {
+    const before = readEntry();
+    dispatch(msg);
+    const after = readEntry();
+    if (after === before) return;
+    const state = answerableDataState(after);
+    if (state === 'correct') announce('Correct');
+    else if (state === 'attempted') announce('Incorrect, try again');
+  };
+}
+
 // ─── Answerable button factory ─────────────────────────────────────────────
 
 // Build a check / submit button and wire its click to a dispatch. Returns

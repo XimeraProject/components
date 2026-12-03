@@ -26,7 +26,8 @@
 //   </span>
 
 import {
-  register, registerReducer, registerRender, syncAnswerableState,
+  register, registerReducer, registerRender, readModel, syncAnswerableState,
+  withResultAnnouncement,
 } from '@ximera/core/kernel';
 
 registerReducer('ximera-word-choice:SELECT', (model, msg) => {
@@ -145,9 +146,13 @@ register('.word-choice', (el, dispatch) => {
     widget.setAttribute('aria-expanded', 'false');
   }
 
+  // Selecting is the check here, so the outcome is announced to screen
+  // readers the way a Check button's is.
+  const select = withResultAnnouncement(dispatch, () => readModel()[el.id]);
+
   function choose(choiceId) {
     closePanel();
-    dispatch({ type: 'ximera-word-choice:SELECT', problemId: el.id, choiceId });
+    select({ type: 'ximera-word-choice:SELECT', problemId: el.id, choiceId });
   }
 
   // ── Event listeners ───────────────────────────────────────────────────────

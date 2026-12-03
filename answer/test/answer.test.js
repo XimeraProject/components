@@ -364,3 +364,98 @@ test('popover: correct answer hides popover even against a pending debounce', as
   await new Promise(r => setTimeout(r, 320));
   assert.equal(popover.hidden, true);
 });
+
+// ─── Screen-reader announcements (WCAG 4.1.3 Status Messages) ──────────────
+
+const spoken = () => document.getElementById('ximera-status').textContent;
+
+function typeInto(answerId, value) {
+  const input = document.querySelector(`.ximera-answer-input[data-answer-id="${answerId}"]`);
+  input.value = value;
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  return input;
+}
+
+test('announce: the status region exists, polite and empty, before any check', async () => {
+  await setup(oneIntFixture());
+  const region = document.getElementById('ximera-status');
+  assert.equal(region.getAttribute('role'), 'status');
+  assert.equal(region.getAttribute('aria-live'), 'polite');
+  assert.equal(region.textContent, '');
+});
+
+test('announce: Check on a correct answer announces "Correct"', async () => {
+  await setup(oneIntFixture());
+  typeAndCheck('a-1', '17');
+  assert.equal(spoken(), 'Correct');
+});
+
+test('announce: Check on a wrong answer announces "Incorrect, try again"', async () => {
+  await setup(oneIntFixture());
+  typeAndCheck('a-1', '18');
+  assert.equal(spoken(), 'Incorrect, try again');
+});
+
+test('announce: Enter in the input announces like the Check button', async () => {
+  await setup(oneIntFixture());
+  const input = typeInto('a-1', '18');
+  input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  assert.equal(inspect().model['a-1'].correct, false);
+  assert.equal(spoken(), 'Incorrect, try again');
+});
+
+test('announce: typing announces nothing, before or after a check', async () => {
+  await setup(oneIntFixture());
+  typeInto('a-1', '1');
+  typeInto('a-1', '18');
+  assert.equal(spoken(), '');
+
+  typeAndCheck('a-1', '18');
+  const line = document.getElementById('ximera-status').firstChild;
+  typeInto('a-1', '19');
+  typeInto('a-1', '18');   // back to the checked value: red badge returns, silently
+  assert.equal(document.querySelector('.ximera-check-btn').dataset.state, 'attempted');
+  assert.equal(document.getElementById('ximera-status').firstChild, line);
+});
+
+test('announce: a second wrong answer is announced again', async () => {
+  await setup(oneIntFixture());
+  typeAndCheck('a-1', '18');
+  const first = document.getElementById('ximera-status').firstChild;
+  typeAndCheck('a-1', '19');
+  assert.equal(spoken(), 'Incorrect, try again');
+  assert.notEqual(document.getElementById('ximera-status').firstChild, first);
+});
+
+test('announce: Check with nothing entered announces nothing', async () => {
+  await setup(oneIntFixture());
+  document.querySelector('.ximera-check-btn').click();
+  assert.equal(spoken(), '');
+});
+
+test('announce: state restored at page load is not announced', async () => {
+  await setup(oneIntFixture(), {
+    initialPageState: {
+      'a-1': { response: '17', attempt: '17', checked: '17', correct: true, complete: true },
+    },
+  });
+  assert.equal(document.querySelector('.ximera-check-btn').dataset.state, 'correct');
+  assert.equal(spoken(), '');
+
+  await setup(oneIntFixture(), {
+    initialPageState: {
+      'a-1': { response: '18', attempt: '18', checked: '18', correct: false, complete: false },
+    },
+  });
+  assert.equal(document.querySelector('.ximera-check-btn').dataset.state, 'attempted');
+  assert.equal(spoken(), '');
+});
+
+test('announce: state pushed by the server is not announced', async () => {
+  const { agent } = await setup(oneIntFixture());
+  agent.triggerPageStateChanged({
+    'a-1': { response: '17', attempt: '17', checked: '17', correct: true, complete: true },
+  });
+  assert.equal(inspect().model['a-1'].correct, true);
+  assert.equal(spoken(), '');
+});

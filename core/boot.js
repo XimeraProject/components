@@ -3,6 +3,7 @@ import { runReduce } from './update.js';
 import { render } from './render.js';
 import { calculateProgress } from './progress.js';
 import { getMounts } from './mounts.js';
+import { statusRegion } from './helpers.js';
 
 // The kernel's single model instance. Every dispatch reads-and-replaces this
 // via runReduce. All updates flow through dispatch(), so this variable is
@@ -85,6 +86,9 @@ export async function boot(agent, options = {}) {
 
       if (shouldMountReset) mountResetControl(confirmReset);
       if (typeof document !== 'undefined') {
+        // The live region must be in the DOM before anything is announced
+        // into it (see helpers.js), so create it ahead of the mounts.
+        statusRegion();
         for (const [selector, { mount }] of getMounts()) {
           document.querySelectorAll(selector).forEach(el => mount(el, dispatch));
         }

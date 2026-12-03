@@ -232,3 +232,26 @@ test('keyboard: Enter and Space on a choice select it', async () => {
   const { model: m2 } = inspect();
   assert.equal(m2['mc-1'].chosen, 'c-a');
 });
+
+// ─── Screen-reader announcements (WCAG 4.1.3 Status Messages) ──────────────
+
+const spoken = () => document.getElementById('ximera-status').textContent;
+
+test('announce: Check announces the result; selecting and restoring do not', async () => {
+  await setup(primes);
+  clickCheck();                      // nothing chosen — reducer no-op
+  assert.equal(spoken(), '');
+  clickChoice('c-a');
+  assert.equal(spoken(), '');
+  clickCheck();
+  assert.equal(spoken(), 'Incorrect, try again');
+  clickChoice('c-b');
+  assert.equal(spoken(), 'Incorrect, try again');   // unchanged until the next Check
+  clickCheck();
+  assert.equal(spoken(), 'Correct');
+
+  const saved = JSON.parse(JSON.stringify(inspect().model));
+  await setup(primes, { initialPageState: saved });
+  assert.equal(inspect().model['mc-1'].correct, true);
+  assert.equal(spoken(), '');
+});

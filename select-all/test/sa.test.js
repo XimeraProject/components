@@ -151,3 +151,26 @@ test('keyboard: Enter and Space toggle a choice', async () => {
   const { model } = inspect();
   assert.deepEqual(model['sa-1'].chosen, ['c-a', 'c-c']);
 });
+
+// ─── Screen-reader announcements (WCAG 4.1.3 Status Messages) ──────────────
+
+const spoken = () => document.getElementById('ximera-status').textContent;
+
+test('announce: Check announces the result; toggling and restoring do not', async () => {
+  await setup(primes);
+  check();                           // nothing chosen — reducer no-op
+  assert.equal(spoken(), '');
+  toggle('c-a');
+  assert.equal(spoken(), '');
+  check();
+  assert.equal(spoken(), 'Incorrect, try again');
+  toggle('c-c');
+  assert.equal(spoken(), 'Incorrect, try again');   // unchanged until the next Check
+  check();
+  assert.equal(spoken(), 'Correct');
+
+  const saved = JSON.parse(JSON.stringify(inspect().model));
+  await setup(primes, { initialPageState: saved });
+  assert.equal(inspect().model['sa-1'].correct, true);
+  assert.equal(spoken(), '');
+});

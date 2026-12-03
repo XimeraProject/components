@@ -21,7 +21,7 @@
 
 import {
   register, registerReducer, registerRender, readModel, focusGuardSyncValue,
-  syncAnswerableState, createCheckButton,
+  syncAnswerableState, createCheckButton, withResultAnnouncement,
 } from '@ximera/core/kernel';
 import Expression from 'math-expressions';
 
@@ -280,8 +280,12 @@ async function mountPhaseB(el, dispatchFn) {
     format: el.dataset.format,
     tolerance: el.dataset.tolerance,
   };
+  // Check goes through a dispatch that also announces the outcome to
+  // screen readers — the Check button and Enter share it. INPUT keeps
+  // the plain dispatch, so typing announces nothing.
+  const checkDispatch = withResultAnnouncement(dispatchFn, () => readModel()[el.id]);
   const btn = createCheckButton({
-    dispatch: dispatchFn,
+    dispatch: checkDispatch,
     type: 'ximera-answer:CHECK',
     extras: checkExtras,
     variant: 'icon',
@@ -301,7 +305,7 @@ async function mountPhaseB(el, dispatchFn) {
   popover.style.visibility = 'visible';
   placeholder.appendChild(popover);
 
-  const doCheck = () => dispatchFn({ type: 'ximera-answer:CHECK', ...checkExtras });
+  const doCheck = () => checkDispatch({ type: 'ximera-answer:CHECK', ...checkExtras });
 
   const debouncedPopover = debounce(() => {
     updatePopover(input, popover, el.dataset.format);

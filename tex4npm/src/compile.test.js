@@ -29,12 +29,23 @@ describe('tex4htArg', () => {
   it('ends with the config string and \\input STEM', () => {
     const arg = tex4htArg('mystem');
     assert.ok(arg.includes('ximera,charset=utf-8,-css.a.b.c.'));
-    assert.ok(arg.endsWith('\\input mystem'));
+    assert.ok(arg.endsWith('\\input{mystem}'));
   });
 
   it('works correctly with a plain basename stem', () => {
     const arg = tex4htArg('section');
-    assert.ok(arg.endsWith('\\input section'));
+    assert.ok(arg.endsWith('\\input{section}'));
+  });
+});
+
+describe('TeX4ht startup', () => {
+  it('retains the bootstrap but loads TeX4ht outside the class hook', () => {
+    const arg = tex4htArg('stem');
+    assert.ok(arg.includes('\\def\\HCode{\\futurelet\\HCode\\HChar}'));
+    assert.ok(arg.includes('\\let\\HCode\\documentstyle'));
+    assert.ok(arg.includes('\\RequirePackage[#1,html]{tex4ht}'));
+    assert.ok(!arg.includes('@documentclasshook'));
+    assert.ok(arg.endsWith('ximera,charset=utf-8,-css.a.b.c.\\input{stem}'));
   });
 });
 
@@ -126,6 +137,15 @@ describe('compile call sequence', () => {
     assert.ok(latexCalls.every(c => c.args.includes('-recorder')));
   });
 
+  it('pins the author-selected jobname for every HTML pass', async () => {
+    const { calls, run } = makeRecorder();
+    await compile(makeTexPath(), BASE_CONFIG, { run });
+    const htmlCalls = calls.filter(c => c.cmd === 'latex');
+    assert.equal(htmlCalls.length, 2);
+    assert.ok(htmlCalls.every(c => c.args.includes('-jobname=stem')));
+    assert.ok(htmlCalls.every(c => c.args.at(-1) === tex4htArg('stem')));
+  });
+
   it('passes -f/stem to tex4ht and t4ht', async () => {
     const { calls, run } = makeRecorder();
     await compile(makeTexPath(), BASE_CONFIG, { run });
@@ -148,6 +168,36 @@ describe('compile call sequence', () => {
     const t4htCall = calls.find(c => c.cmd === 't4ht');
     assert.ok(!tex4htCall.opts?.env?.TEXINPUTS);
     assert.ok(!t4htCall.opts?.env?.TEXINPUTS);
+  });
+
+  it('reports nonzero TeX passes without aborting recoverable builds', async () => {
+    const { calls, run } = makeRecorder();
+    const warnings = [];
+    const failingRun = async (cmd, args, opts) => {
+      const result = await run(cmd, args, opts);
+      return cmd === 'pdflatex'
+        ? { ...result, exitCode: 1, stdout: '! Undefined control sequence.' }
+        : { ...result, exitCode: 0 };
+    };
+    const files = await compile(makeTexPath(), BASE_CONFIG, {
+      run: failingRun, warn: msg => warnings.push(msg),
+    });
+    assert.equal(calls.length, 5);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /TeX process exited 1/);
+    assert.match(warnings[0], /PDF pass/);
+    assert.match(warnings[0], /Undefined control sequence/);
+    assert.ok(files.some(f => f.endsWith('stem.html')));
+  });
+
+  it('does not warn on successful TeX passes', async () => {
+    const { run } = makeRecorder();
+    const warnings = [];
+    await compile(makeTexPath(), BASE_CONFIG, {
+      run: async (...args) => ({ ...await run(...args), exitCode: 0 }),
+      warn: msg => warnings.push(msg),
+    });
+    assert.deepEqual(warnings, []);
   });
 
   it('returns files listed in stem.lg', async () => {

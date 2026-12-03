@@ -125,6 +125,13 @@ export function checkAnswer(response, correctText, format, tolerance, correctMat
   const tol = tolerance === undefined || tolerance === '' ? undefined : Number(tolerance);
 
   if (tol !== undefined && (format === 'float' || format === undefined || format === 'expression')) {
+    // An exact symbolic match is correct whatever the tolerance. Without
+    // this a key with a free variable (\answer[tolerance=.001]{2x}) can
+    // never be matched — neither side evaluates to a number, so even "2x"
+    // itself was rejected.
+    if (format !== 'float') {
+      try { if (student.equals(correct)) return true; } catch { /* numeric path */ }
+    }
     // Both sides evaluated numerically; absolute tolerance.
     const s = (format === 'float') ? student : safeEval(student);
     const c = (format === 'float') ? correct : safeEval(correct);

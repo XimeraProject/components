@@ -134,6 +134,34 @@ for (const [response, correctText, correctMathml, expected, label] of styleRows)
   });
 }
 
+// ─── Tolerance on a symbolic key ───────────────────────────────────────────
+//
+// With a tolerance both sides are compared as numbers. A key with a free
+// variable has no numeric value, so an exact symbolic match has to be
+// accepted before the numeric comparison. The numeric rows pin down that
+// nothing else about tolerance changed.
+
+const toleranceRows = [
+  // [response, correctText, format, tolerance, expected, label]
+  ['2x', '2x', undefined, 0.01, true, 'the key itself'],
+  ['2x', '2x', 'expression', '0.01', true, 'explicit expression format, tolerance as a string'],
+  ['x+x', '2x', undefined, 0.01, true, 'symbolically equal to the key'],
+  ['x^2-1', '(x-1)(x+1)', undefined, 0.001, true, 'symbolically equal after expanding'],
+  ['3x', '2x', undefined, 0.01, false, 'different symbolic answer'],
+  ['2.001x', '2x', undefined, 0.01, false, 'near miss with a free variable is still wrong'],
+  ['2', '2x', undefined, 0.01, false, 'number against a symbolic key'],
+  ['3.14', '\\pi', undefined, 0.01, true, 'numeric key within tolerance'],
+  ['3.2', '\\pi', undefined, 0.01, false, 'numeric key beyond tolerance'],
+  ['1.42', '1.414', undefined, 0.01, true, 'decimal key within tolerance'],
+  ['1.5', '1.414', undefined, 0.01, false, 'decimal key beyond tolerance'],
+];
+
+for (const [response, correctText, format, tolerance, expected, label] of toleranceRows) {
+  test(`tolerance: (${JSON.stringify(response)}, ${JSON.stringify(correctText)}, ${format ?? 'expr'}, ${tolerance}) → ${expected}  // ${label}`, () => {
+    assert.equal(checkAnswer(response, correctText, format, tolerance), expected);
+  });
+}
+
 // ─── MathML path ───────────────────────────────────────────────────────────
 //
 // When MathJax has parsed the authored correct-LaTeX at mount time, the

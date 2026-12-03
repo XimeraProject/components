@@ -220,11 +220,26 @@ export function runConformance(testFn, spec) {
 
 // ─── Utilities ─────────────────────────────────────────────────────────────
 
+// Compare two models by value, ignoring key order at every depth.
 function assertModelsEqual(a, b) {
-  const norm = (m) => JSON.stringify(m, Object.keys(m).sort());
+  const norm = (m) => JSON.stringify(sortKeysDeep(m));
   if (norm(a) !== norm(b)) {
     throw new Error(
       `models differ:\n  a: ${JSON.stringify(a)}\n  b: ${JSON.stringify(b)}`
     );
   }
+}
+
+// A copy of `value` with every object's keys in sorted order. (A key array
+// passed as JSON.stringify's replacer is no substitute: it is an allow-list
+// applied at every depth, so it drops the entries' own keys and only the
+// top-level ids get compared.)
+function sortKeysDeep(value) {
+  if (Array.isArray(value)) return value.map(sortKeysDeep);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.keys(value).sort().map((k) => [k, sortKeysDeep(value[k])])
+    );
+  }
+  return value;
 }

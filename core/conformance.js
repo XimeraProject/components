@@ -10,7 +10,7 @@
 
 import { _resetMounts } from './mounts.js';
 import { _resetReducers } from './update.js';
-import { _resetRenderPlugins } from './render.js';
+import { _resetRenderPlugins, _setRenderTestMode, _getRenderErrors } from './render.js';
 import { _resetBoot, _getModel, _getAgent, _getMountErrors, dispatch, boot } from './boot.js';
 
 // ─── Mock agent ────────────────────────────────────────────────────────────
@@ -109,6 +109,7 @@ export async function mountFixture(html, options = {}) {
   // Caller is responsible for resetKernel() + component setup() before this;
   // mountFixture resets only the boot singleton so a fresh agent can be wired.
   _resetBoot();
+  _setRenderTestMode(options.allowRenderErrors ? null : 'collect');
   document.body.innerHTML = html;
 
   const agent = createMockAgent({
@@ -126,6 +127,9 @@ export async function mountFixture(html, options = {}) {
   // surface the first one to the caller.
   const [failed] = _getMountErrors();
   if (failed) throw failed.error;
+  const [renderError] = _getRenderErrors();
+  if (renderError) throw renderError;
+  if (!options.allowRenderErrors) _setRenderTestMode('strict');
   return { agent, dispatch };
 }
 
@@ -158,6 +162,8 @@ export function runConformance(testFn, spec) {
   testFn(`${name}: dispatch → completion → propagation`, async () => {
     const ctx = await mountFixture(fixture);
     await interact(ctx);
+    const [renderError] = _getRenderErrors();
+    if (renderError) throw renderError;
     const { model } = inspect();
     expectCompleted(model);
   });
@@ -165,6 +171,8 @@ export function runConformance(testFn, spec) {
   testFn(`${name}: persistence round-trip`, async () => {
     const ctx = await mountFixture(fixture);
     await interact(ctx);
+    const [renderError] = _getRenderErrors();
+    if (renderError) throw renderError;
     const { model: before } = inspect();
     const serialized = JSON.parse(JSON.stringify(before));
     const ctx2 = await mountFixture(fixture, { initialPageState: serialized });
@@ -177,6 +185,8 @@ export function runConformance(testFn, spec) {
   testFn(`${name}: restore-replay idempotence`, async () => {
     const ctx = await mountFixture(fixture);
     await interact(ctx);
+    const [renderError] = _getRenderErrors();
+    if (renderError) throw renderError;
     const html1 = document.body.innerHTML;
     // Force a second render by dispatching a benign no-op (unregistered
     // type triggers the default reducer path which returns unchanged
@@ -197,6 +207,8 @@ export function runConformance(testFn, spec) {
   testFn(`${name}: reset → cleared state → first-visit`, async () => {
     const ctx = await mountFixture(fixture);
     await interact(ctx);
+    const [renderError] = _getRenderErrors();
+    if (renderError) throw renderError;
     const { agent } = ctx;
     agent.progressCalls.length = 0;
     dispatch({ type: 'RESET_WORK' });

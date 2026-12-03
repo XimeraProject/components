@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { mountFixture, resetKernel, inspect, createMockAgent } from '../conformance.js';
-import { register, registerReducer, dispatch, boot } from '../kernel.js';
+import { register, registerReducer, registerRender, dispatch, boot } from '../kernel.js';
 
 test('boot dispatches AGENT_READY_OFFLINE on empty pageState', async () => {
   resetKernel();
@@ -262,7 +262,7 @@ test('a throwing renderer is logged and boot and dispatch still render the rest 
     const { agent } = await mountFixture(`
       <div class="problem-environment" id="p-1"><span class="b" id="b-1"></span></div>
       <div class="problem-environment" id="p-2"><span class="a" id="a-1"></span></div>`,
-      { mountResetControl: false });
+      { mountResetControl: false, allowRenderErrors: true });
 
     // Boot finished: the first render logged .b's failure and still drew
     // .a, and the initial state was persisted.
@@ -292,5 +292,32 @@ test('a throwing renderer is logged and boot and dispatch still render the rest 
     assert.equal(agent.lastProgress, 0);
   } finally {
     console.error = originalError;
+  }
+});
+
+test('mountFixture fails on renderer errors at boot and during dispatch', async () => {
+  resetKernel();
+  register('.a', () => {}, { answerable: true });
+  registerRender('.a', () => { throw new Error('initial renderer bug'); });
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    await assert.rejects(
+      mountFixture('<div class="problem-environment" id="p"><span class="a" id="a"></span></div>'),
+      /initial renderer bug/
+    );
+    resetKernel();
+    register('.a', () => {}, { answerable: true });
+    registerReducer('test:COMPLETE', (m, msg) => ({
+      ...m, [msg.id]: { ...m[msg.id], complete: true },
+    }));
+    registerRender('.a', (el, entry) => {
+      if (entry.complete) throw new Error('later renderer bug');
+    });
+    await mountFixture('<div class="problem-environment" id="p"><span class="a" id="a"></span></div>');
+    assert.throws(() => dispatch({ type: 'test:COMPLETE', id: 'a' }), /later renderer bug/);
+  } finally {
+    console.error = originalError;
+    resetKernel();
   }
 });

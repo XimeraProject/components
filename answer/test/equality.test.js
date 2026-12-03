@@ -162,6 +162,45 @@ for (const [response, correctText, format, tolerance, expected, label] of tolera
   });
 }
 
+// ─── Number spellings in format=float / format=integer ─────────────────────
+//
+// Both sides go through the same strict parse. It takes the whole-string
+// spellings the legacy parseFloat / parseInt took (sign, "3.", exponent) and
+// keeps rejecting what they silently truncated ("1.5abc", "17.5" as integer).
+
+const numberRows = [
+  // [response, correctText, format, tolerance, expected, label]
+  ['3.', '3', 'float', undefined, true, 'trailing decimal point'],
+  ['+2.5', '2.5', 'float', undefined, true, 'leading plus'],
+  ['.5', '0.5', 'float', undefined, true, 'leading decimal point'],
+  ['-.5', '-0.5', 'float', undefined, true, 'negative with a leading decimal point'],
+  ['1e-3', '0.001', 'float', undefined, true, 'student writes an exponent'],
+  ['1.5E3', '1500', 'float', undefined, true, 'capital E exponent'],
+  ['0.0015', '1.5e-3', 'float', undefined, true, 'key written with an exponent'],
+  ['-1e-3', '-0.001', 'float', undefined, true, 'negative with an exponent'],
+  ['1e-3', '0.0011', 'float', 0.001, true, 'exponent form within tolerance'],
+  ['1e-2', '0.001', 'float', undefined, false, 'wrong exponent'],
+  ['1.5abc', '1.5', 'float', undefined, false, 'trailing junk'],
+  ['1e', '1', 'float', undefined, false, 'exponent without digits'],
+  ['e3', '1000', 'float', undefined, false, 'exponent without a mantissa'],
+  ['.', '0', 'float', undefined, false, 'lone decimal point'],
+  ['+', '0', 'float', undefined, false, 'lone sign'],
+  ['1.2.3', '1.2', 'float', undefined, false, 'two decimal points'],
+  ['1,5', '1.5', 'float', undefined, false, 'decimal comma'],
+  ['+5', '5', 'integer', undefined, true, 'integer with a leading plus'],
+  ['5', '+5', 'integer', undefined, true, 'integer key with a leading plus'],
+  ['+5', '6', 'integer', undefined, false, 'wrong integer with a leading plus'],
+  ['5.0', '5', 'integer', undefined, false, 'integer format rejects a decimal point'],
+  ['1e3', '1000', 'integer', undefined, false, 'integer format rejects an exponent'],
+  ['+ 5', '5', 'integer', undefined, false, 'space after the sign'],
+];
+
+for (const [response, correctText, format, tolerance, expected, label] of numberRows) {
+  test(`number: (${JSON.stringify(response)}, ${JSON.stringify(correctText)}, ${format}, ${tolerance ?? '-'}) → ${expected}  // ${label}`, () => {
+    assert.equal(checkAnswer(response, correctText, format, tolerance), expected);
+  });
+}
+
 // ─── MathML path ───────────────────────────────────────────────────────────
 //
 // When MathJax has parsed the authored correct-LaTeX at mount time, the

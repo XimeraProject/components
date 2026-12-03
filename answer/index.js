@@ -36,14 +36,19 @@ export function parseFormattedInput(format, input) {
   if (format === 'integer') {
     // Strict: reject anything that isn't a bare signed integer. parseInt
     // would silently accept "17.5" and drop the fractional; the spec's
-    // Example 10 requires that to be rejected.
+    // Example 10 requires that to be rejected. An explicit sign ("+5") is
+    // still a bare integer, and the legacy parseInt took it.
     const trimmed = String(input).trim();
-    if (!/^-?\d+$/.test(trimmed)) return undefined;
+    if (!/^[+-]?\d+$/.test(trimmed)) return undefined;
     return parseInt(trimmed, 10);
   }
   if (format === 'float') {
+    // Every whole-string decimal spelling the legacy parseFloat took: a
+    // leading sign, "3.", ".5", and an exponent ("1.5e-3" — also how an
+    // author may write the key). Trailing junk ("1.5abc"), which parseFloat
+    // silently cut off, is still rejected.
     const trimmed = String(input).trim();
-    if (!/^-?\d+(\.\d+)?$/.test(trimmed) && !/^-?\.\d+$/.test(trimmed)) return undefined;
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)) return undefined;
     return parseFloat(trimmed);
   }
   if (format === 'string') return input;

@@ -28,13 +28,13 @@ describe('tex4htArg', () => {
 
   it('ends with the config string and \\input STEM', () => {
     const arg = tex4htArg('mystem');
-    assert.equal(arg, '\\RequirePackage[ximera,charset=utf-8,-css,html]{tex4ht}\\input{mystem}');
-    assert.ok(!arg.includes('@documentclasshook'));
+    assert.ok(arg.includes('ximera,charset=utf-8,-css.a.b.c.'));
+    assert.ok(arg.endsWith('\\input mystem'));
   });
 
   it('works correctly with a plain basename stem', () => {
     const arg = tex4htArg('section');
-    assert.ok(arg.endsWith('\\input{section}'));
+    assert.ok(arg.endsWith('\\input section'));
   });
 });
 

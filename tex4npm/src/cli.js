@@ -23,9 +23,11 @@ function toOutPath(texPath, root, outDir) {
 
 // Compile one file: throttle only the execa subprocess calls through the queue;
 // artifact copy and HTML post-processing run immediately after, outside the queue.
-async function compileFile(texPath, config, queue, packages) {
+// Returns the errors LaTeX reported while still producing the page.
+async function compileFile(texPath, config, queue, packages, run) {
   // tex4htFiles: files written by the tex4ht binary (html, tmp, etc.)
-  const tex4htFiles = await queue.add(() => compile(texPath, config));
+  const { files: tex4htFiles, latexErrors } =
+    await queue.add(() => compile(texPath, config, { run }));
 
   const dir = path.dirname(texPath);
   const stem = path.basename(texPath, '.tex');
@@ -55,22 +57,33 @@ async function compileFile(texPath, config, queue, packages) {
   }
 
   await deleteTemps([...temps, ...tex4htTemps]);
+  return latexErrors;
 }
 
 // Compile a batch of .tex files with concurrency capped at config.workers.
 // Errors are collected and returned; compilation of other files continues.
+// A file whose LaTeX passes reported errors is still built: it is printed
+// with ⚠ and its errors instead of ✓, and is not counted as a failure.
 // Used by both `build` and `watch`.
-export async function compileBatch(texFiles, config, packages = []) {
+//
+// run: injectable subprocess executor passed through to compile() (tests).
+export async function compileBatch(texFiles, config, packages = [], { run } = {}) {
   const queue = new PQueue({ concurrency: config.workers });
   const errors = [];
 
   await Promise.all(texFiles.map(async texPath => {
     try {
-      await compileFile(texPath, config, queue, packages);
-      console.log(`  ✓ ${path.relative(config.root, texPath)}`);
+      const latexErrors = await compileFile(texPath, config, queue, packages, run);
+      if (latexErrors.length === 0) {
+        console.log(`  ✓ ${path.relative(config.root, texPath)}`);
+      } else {
+        console.warn(`  ⚠ ${path.relative(config.root, texPath)}: built with LaTeX errors`);
+        for (const e of latexErrors) console.warn(`    ⚠ ${e}`);
+      }
     } catch (err) {
       errors.push({ file: texPath, err });
       console.error(`  ✗ ${path.relative(config.root, texPath)}: ${err.message}`);
+      for (const e of err.latexErrors ?? []) console.error(`    ⚠ ${e}`);
     }
   }));
 

@@ -1,4 +1,5 @@
 import { execa } from 'execa';
+import { readFile } from 'fs/promises';
 import path from 'path';
 import { parseLgFile } from './artifacts.js';
 
@@ -37,7 +38,8 @@ export function makeTexInputs(tex4npmTexmf) {
 // Compile a single .tex file through the full pipeline:
 //   pdflatex → latex×passes → tex4ht → t4ht
 //
-// Returns the list of files tex4ht wrote to the source directory.
+// Returns { files, latexErrors }: the files tex4ht wrote to the source
+// directory, and the errors LaTeX reported (empty when every pass succeeded).
 //
 // run: injectable subprocess executor (defaults to execa). Tests pass a
 // recording fake to verify the call sequence without spawning real processes.
@@ -48,10 +50,22 @@ export async function compile(texPath, config, { run = execa } = {}) {
   // Only latex/pdflatex need the augmented TEXINPUTS to find staged .sty files.
   // tex4ht and t4ht use their own search paths and must not get a modified env.
   const latexEnv = { ...process.env, TEXINPUTS: makeTexInputs(config.tex4npmTexmf) };
-  // latex exits 1 on recoverable warnings under -interaction=nonstopmode; reject:false
-  // lets us continue. If no .dvi is produced, tex4ht will fail with a real error.
+  // latex exits non-zero after an error, but under -interaction=nonstopmode it
+  // still writes a usable DVI; reject:false lets us continue and report the
+  // errors instead. If no .dvi is produced, tex4ht will fail with a real error.
   const latexOpts = { cwd: dir, env: latexEnv, reject: false };
   const tex4htOpts = { cwd: dir };
+
+  // Every pass rewrites stem.log, so read it after each failing pass. Errors
+  // usually repeat across passes; the Set keeps one copy of each.
+  const latexErrors = new Set();
+  const runLatex = async (cmd, arg) => {
+    const result = await run(cmd, [...LATEX_FLAGS, arg], latexOpts);
+    if (!result?.exitCode) return;
+    const errors = await readLogErrors(path.join(dir, `${stem}.log`));
+    if (errors.length === 0) errors.push(`${cmd} exited with code ${result.exitCode}`);
+    for (const e of errors) latexErrors.add(e);
+  };
 
   const pdflatexArg =
     `\\PassOptionsToClass{tikzexport}{ximera}` +
@@ -60,15 +74,21 @@ export async function compile(texPath, config, { run = execa } = {}) {
     `\\nonstopmode\\input{${stem}}`;
 
   // pdflatex pass: tikzexport + .aux generation
-  await run('pdflatex', [...LATEX_FLAGS, pdflatexArg], latexOpts);
+  await runLatex('pdflatex', pdflatexArg);
 
   // latex passes with tex4ht.sty injection (2 or 3, per config.passes)
   for (let i = 0; i < config.passes; i++) {
-    await run('latex', [...LATEX_FLAGS, tex4htArg(stem)], latexOpts);
+    await runLatex('latex', tex4htArg(stem));
   }
 
-  // tex4ht: DVI → HTML. Writes stem.lg listing its output files.
-  await run('tex4ht', [`-f/${stem}`, ...TEX4HT_OPTIONS], tex4htOpts);
+  // tex4ht: DVI → HTML. Writes stem.lg listing its output files. It fails when
+  // a fatal LaTeX error left no DVI, so attach the errors that explain why.
+  try {
+    await run('tex4ht', [`-f/${stem}`, ...TEX4HT_OPTIONS], tex4htOpts);
+  } catch (err) {
+    err.latexErrors = [...latexErrors];
+    throw err;
+  }
 
   // Read .lg before t4ht so we have the authoritative file list from tex4ht.
   const tex4htFiles = await parseLgFile(path.join(dir, `${stem}.lg`), dir);
@@ -76,6 +96,37 @@ export async function compile(texPath, config, { run = execa } = {}) {
   // t4ht: post-processing (.lg → CSS, images, etc.)
   await run('t4ht', [`-f/${stem}`], tex4htOpts);
 
-  return tex4htFiles;
+  return { files: tex4htFiles, latexErrors: [...latexErrors] };
+}
+
+// TeX wraps log lines at max_print_line, 79 columns by default in both
+// TeX Live and MiKTeX.
+const LOG_WRAP_LENGTH = 79;
+
+// Extract error messages from a .log written with -file-line-error: lines of
+// the form "file:line: message" and "! message" (the "! " is dropped).
+export function parseLogErrors(log) {
+  // Rejoin wrapped lines first, so long paths and messages are matched whole.
+  const lines = [];
+  let wrapped = false;
+  for (const line of log.split(/\r?\n/)) {
+    if (wrapped) lines[lines.length - 1] += line;
+    else lines.push(line);
+    wrapped = line.length === LOG_WRAP_LENGTH;
+  }
+
+  return lines
+    .filter(line => /^.+:\d+: |^! /.test(line))
+    // pdfTeX's "==> Fatal error occurred" only restates the error before it.
+    .filter(line => !line.includes('==> Fatal error occurred'))
+    .map(line => line.replace(/^! /, '').trim());
+}
+
+async function readLogErrors(logPath) {
+  try {
+    return parseLogErrors(await readFile(logPath, 'utf8'));
+  } catch {
+    return [];
+  }
 }
 

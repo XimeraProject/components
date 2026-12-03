@@ -162,12 +162,16 @@ export function propagateCorrectness(model, problemId) {
   const answerables = answerableSelector
     ? getDirectAnswerableIds(problemEl, answerableSelector)
     : [];
-  const directChildProblems = getDirectChildProblemIds(problemEl);
+  const directChildProblems = answerableSelector
+    ? getGradableChildProblemIds(problemEl, answerableSelector)
+    : [];
 
   // Completion rules:
   //   - If this env has direct answerables: complete iff every one is complete.
   //   - Else if it has only nested problem-envs (a container): complete iff
-  //     every direct-child problem is complete.
+  //     every direct-child problem that contains an answerable is complete.
+  //     Children with nothing to answer (theorem-like, proof, …) can never
+  //     complete, so they must not hold the container open.
   //   - Else: nothing here can drive completion — bail.
   let allComplete;
   if (answerables.length > 0) {
@@ -245,12 +249,13 @@ function getDirectAnswerableIds(problemEl, answerableSelector) {
   return ids;
 }
 
-function getDirectChildProblemIds(problemEl) {
+// Direct-child problem-environments that contain an answerable at any
+// depth — the same "gradable" test progress.js uses for its average.
+function getGradableChildProblemIds(problemEl, answerableSelector) {
   const ids = [];
   for (const el of problemEl.querySelectorAll('.problem-environment')) {
-    if (el.parentElement?.closest('.problem-environment') === problemEl && el.id) {
-      ids.push(el.id);
-    }
+    if (el.parentElement?.closest('.problem-environment') !== problemEl || !el.id) continue;
+    if (el.querySelector(answerableSelector)) ids.push(el.id);
   }
   return ids;
 }

@@ -44,8 +44,9 @@ test('boot reuses an existing #ximera-page-controls container', async () => {
 
 test('reset button click dispatches RESET_WORK after confirmation', async () => {
   resetKernel();
+  register('.a', () => {}, { answerable: true });
   const { agent } = await mountFixture(
-    `<div class="problem-environment" id="p-1"></div>`,
+    `<div class="problem-environment" id="p-1"><span class="a" id="a-1"></span></div>`,
     { initialPageState: { 'p-1': { available: true, complete: true, experienced: true } } }
   );
   const btn = document.querySelector('.ximera-reset-btn');
@@ -135,4 +136,71 @@ test('setPageState echo does not re-enter dispatch (no infinite loop)', async ()
   assert.equal(model['p-1'].n, 1);
   // Exactly one setPageState per dispatch — the echo must not trigger another.
   assert.equal(agent.pageStateCalls.length, callsBefore + 1);
+});
+
+// ─── Progress ignores environments with nothing to answer ──────────────────
+
+function registerCompletable() {
+  resetKernel();
+  register('.a', () => {}, { answerable: true });
+  registerReducer('test-a:COMPLETE', (m, msg) => ({
+    ...m, [msg.id]: { ...m[msg.id], complete: true },
+  }));
+}
+
+const publishedProgress = () => document.documentElement.dataset.ximeraProgress;
+
+test('theorem-like environments do not cap the reported progress', async () => {
+  registerCompletable();
+  const { agent } = await mountFixture(`
+    <div class="theorem-like problem-environment definition" id="def">A definition.</div>
+    <div class="theorem-like problem-environment theorem" id="thm">A theorem.</div>
+    <div class="theorem-like problem-environment proof" id="prf">Its proof.</div>
+    <div class="problem-environment problem" id="p-1">
+      <span class="a" id="a-1"></span>
+    </div>`);
+  assert.equal(agent.lastProgress, 0);
+  assert.equal(publishedProgress(), '0');
+
+  dispatch({ type: 'test-a:COMPLETE', id: 'a-1' });
+  assert.equal(agent.lastProgress, 1);
+  assert.equal(publishedProgress(), '1');
+
+  // The theorems are left alone — not marked complete to make the sum work.
+  const { model } = inspect();
+  assert.equal(model['thm'].complete, false);
+  assert.equal(document.getElementById('thm').dataset.state, 'available experienced');
+});
+
+test('a nested explanation does not cap its problem at 0.5', async () => {
+  registerCompletable();
+  const { agent } = await mountFixture(`
+    <div class="problem-environment problem" id="p-1">
+      <span class="a" id="a-1"></span>
+      <div class="theorem-like problem-environment explanation" id="exp">Why.</div>
+    </div>`);
+  dispatch({ type: 'test-a:COMPLETE', id: 'a-1' });
+  assert.equal(agent.lastProgress, 1);
+});
+
+test('a reading-only page reports 1 and publishes no gradable progress', async () => {
+  registerCompletable();
+  const { agent } = await mountFixture(`
+    <div class="theorem-like problem-environment definition" id="def">Def.</div>
+    <div class="theorem-like problem-environment example" id="ex">Example.</div>`);
+  assert.equal(agent.lastProgress, 1);
+  assert.equal(publishedProgress(), '');
+});
+
+test('reset republishes progress 0 on a gradable page', async () => {
+  registerCompletable();
+  const { agent } = await mountFixture(`
+    <div class="problem-environment problem" id="p-1">
+      <span class="a" id="a-1"></span>
+    </div>`);
+  dispatch({ type: 'test-a:COMPLETE', id: 'a-1' });
+  assert.equal(publishedProgress(), '1');
+  dispatch({ type: 'RESET_WORK' });
+  assert.equal(agent.lastProgress, 0);
+  assert.equal(publishedProgress(), '0');
 });

@@ -142,7 +142,7 @@ Each case in the reducer returns a new model. On any `*_CHECK` that lands `corre
 
 ### Progress
 
-`progress.js` recursively averages `state.complete` over the tree of `.problem-environment` elements to compute a `[0,1]` score. That score is what Modulus receives via `agent.setProgress(...)` and eventually flows to Canvas.
+`progress.js` recursively averages `state.complete` over the tree of `.problem-environment` elements to compute a `[0,1]` score. Environments with no answerable anywhere inside them (definitions, theorems, proofs, …) are skipped, since they can never complete; a page with nothing gradable scores 1. That score is what Modulus receives via `agent.setProgress(...)` and eventually flows to Canvas. The kernel also publishes it on `<html data-ximera-progress>` (empty when nothing is gradable), which is where the `ximera-chrome` navbar progress bar reads it.
 
 ---
 

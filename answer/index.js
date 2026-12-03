@@ -57,8 +57,17 @@ export function parseFormattedInput(format, input) {
 // TeX source, so constructs math-expressions' own fromLatex can't handle
 // (macros, spacing, environments) round-trip cleanly through it. Falls back
 // to the text/latex path when no MathML is available or parsing fails.
+//
+// Exception: math-expressions 2.x's MathML reader takes an <mroot>'s index as
+// its radicand, so \sqrt[n]{x} comes back as \sqrt[n]{n}, and it doesn't
+// throw, so the fallback never runs. For keys with an nth root, prefer the
+// TeX source, and use the MathML only if the TeX can't be parsed.
 export function parseCorrect(format, correctText, correctMathml) {
   if ((format === undefined || format === 'expression') && correctMathml) {
+    if (/<mroot[\s>]/.test(correctMathml)) {
+      const fromTex = parseFormattedInput(format, correctText);
+      if (fromTex !== undefined) return fromTex;
+    }
     try { return Expression.fromMml(correctMathml); } catch { /* fall through */ }
   }
   return parseFormattedInput(format, correctText);

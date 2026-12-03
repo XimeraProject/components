@@ -108,3 +108,33 @@ test('parseCorrect: prefers MathML over correctText when both usable', () => {
     false,
   );
 });
+
+// MathML for \sqrt[n]{n^2} as MathJax serializes it (<mroot> radicand index).
+// math-expressions 2.x's fromMml reads the index as the radicand (n^(1/n)),
+// so an nth-root key has to come from the TeX source.
+const NTH_ROOT_MML =
+  '<math><mroot><msup><mi>n</mi><mn>2</mn></msup><mi>n</mi></mroot></math>';
+
+test('MathML: nth-root key keeps its radicand', () => {
+  assert.equal(
+    checkAnswer('n^(2/n)', '\\sqrt[n]{n^2}', undefined, undefined, NTH_ROOT_MML),
+    true,
+  );
+  assert.equal(
+    checkAnswer('(n^2)^(1/n)', '\\sqrt[n]{n^2}', undefined, undefined, NTH_ROOT_MML),
+    true,
+  );
+  assert.equal(
+    checkAnswer('n^(1/n)', '\\sqrt[n]{n^2}', undefined, undefined, NTH_ROOT_MML),
+    false,
+  );
+});
+
+test('MathML: nth-root key falls back to MathML when the TeX cannot be parsed', () => {
+  // \foo is not something math-expressions' fromLatex knows; the MathML
+  // route is the only one left, so it must still be used.
+  const CBRT_8_MML = '<math><mroot><mn>8</mn><mn>3</mn></mroot></math>';
+  assert.doesNotThrow(() =>
+    checkAnswer('2', '\\foo', undefined, undefined, CBRT_8_MML),
+  );
+});

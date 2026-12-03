@@ -54,6 +54,7 @@ describe('parseManifest', () => {
     await writeFile(path.join(outDir, 'demo.html'),
       '<html><head><title>Demo Title</title></head>' +
       '<body><div class="abstract"><p>Demo abstract.</p></div></body></html>');
+    await writeFile(path.join(outDir, 'demo-figure0.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
     await writeFile(path.join(outDir, 'sample.html'),
       '<html><head><title>Sample Title</title></head>' +
       '<body><div class="abstract">Sample abstract.</div></body></html>');
@@ -212,7 +213,7 @@ describe('rewriteRelativePaths', () => {
     assert.equal($('link[href="https://cdn/x.css"]').length, 1);
     assert.equal($('script[src="../ximera.js"]').length, 1);
     assert.equal($('script[src="//example.com/x.js"]').length, 1);
-    assert.equal($('img[src="../demo.svg"]').length, 1);
+    assert.equal($('img[src="demo.svg"]').length, 1);
     assert.equal($('img[src="data:image/png;base64,AAA"]').length, 1);
     assert.equal($('a[href="../foo.html"]').length, 1);
     assert.equal($('a[href="#anchor"]').length, 1);
@@ -265,7 +266,29 @@ describe('emitScopedCopies', () => {
     assert.equal($demo('meta[name="dependency"]').length, 0, 'dep meta stripped');
     assert.equal($demo('link[rel="canonical"]').attr('href'), '../demo.html');
     assert.equal($demo('link[href="../ximera.css"]').length, 1);
-    assert.equal($demo('img[src="../demo-figure0.svg"]').length, 1);
+    assert.equal($demo('img[src="demo-figure0.svg"]').length, 1);
+    assert.equal(await readFile(path.join(outDir, 'all', 'demo-figure0.svg'), 'utf8'),
+      await readFile(path.join(outDir, 'demo-figure0.svg'), 'utf8'));
+  });
+
+  it('preserves copied image URLs in nested activity directories', async () => {
+    const canonicalDir = path.join(outDir, 'chapter', 'lesson');
+    await mkdir(path.join(canonicalDir, 'figures'), { recursive: true });
+    const image = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    await writeFile(path.join(canonicalDir, 'figures', 'plot.png'), image);
+    await writeFile(path.join(canonicalDir, 'main.html'),
+      '<html><head><link rel="stylesheet" href="../../ximera.css"></head>' +
+      '<body><img src="figures/plot.png"><img src="https://example.com/remote.png"></body></html>');
+    await emitScopedCopies({
+      xourse: 'nested-course', flatOrder: ['chapter/lesson/main'],
+    }, outDir);
+    const scopedDir = path.join(outDir, 'nested-course', 'chapter', 'lesson');
+    const $ = load(await readFile(path.join(scopedDir, 'main.html'), 'utf8'));
+    const localSrc = $('img').first().attr('src');
+    assert.equal(localSrc, 'figures/plot.png');
+    assert.deepEqual(await readFile(path.resolve(scopedDir, localSrc)), image);
+    assert.equal($('img').last().attr('src'), 'https://example.com/remote.png');
+    assert.equal($('link[rel="stylesheet"]').attr('href'), '../../../ximera.css');
   });
 
   it('invokes each scopedHook once per activity with the expected ctx', async () => {

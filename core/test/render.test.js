@@ -71,6 +71,38 @@ test('plugin runs after built-in projection', () => {
   assert.equal(el.dataset.customAttr, 'yes');                // plugin
 });
 
+// A renderer that throws must not end the render pass: the next element
+// of the same selector and every later renderer still get projected.
+test('a throwing render plugin is logged and the rest of the pass still renders', () => {
+  reset();
+  document.body.innerHTML = `
+    <div class="widget" id="w-1"></div>
+    <div class="widget" id="w-2"></div>
+    <div class="thing" id="t-1"></div>`;
+  registerRender('.widget', (el) => {
+    if (el.id === 'w-1') throw new Error('widget bug');
+    el.dataset.state = 'drawn';
+  });
+  registerRender('.thing', (el) => { el.dataset.state = 'drawn'; });
+
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args);
+  try {
+    render({});
+  } finally {
+    console.error = originalError;
+  }
+
+  // Reported once, naming the selector and the element, with the error.
+  assert.equal(logged.length, 1);
+  assert.match(logged[0][0], /render for selector "\.widget" threw on #w-1/);
+  assert.equal(logged[0][1].message, 'widget bug');
+
+  assert.equal(document.getElementById('w-2').dataset.state, 'drawn');
+  assert.equal(document.getElementById('t-1').dataset.state, 'drawn');
+});
+
 test('focusGuardSyncValue skips when element is focused', () => {
   reset();
   document.body.innerHTML = `<input id="i-1" value="original">`;

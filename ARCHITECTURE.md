@@ -156,6 +156,8 @@ agent.pageState()          → any              // last state received/submitted
 agent.setPageState(state)                     // persists to Modulus (background)
 agent.setProgress(number ∈ [0,1])             // high-water mark; contributes to LTI grade
 agent.on('pagestate-changed', ({pageState})) // server-side change echoed back
+agent.authStatus() / isInitialStateLoaded() / isConnectionLost()  // whether work is being saved
+agent.retry() / reloadInitialState()          // try again after a lost connection / failed load
 ```
 
 `ximera-core`'s wiring (see `index.js`):
@@ -163,6 +165,7 @@ agent.on('pagestate-changed', ({pageState})) // server-side change echoed back
 - On `onReady`: read `pageState()`, either restore into the model via `PAGE_STATE_RESTORED` or emit `AGENT_READY_OFFLINE`, mount all built-in components, then run registered third-party mounts.
 - Every `dispatch` calls `agent.setPageState(modelToPageState(model))` and `agent.setProgress(calculateProgress(model))`.
 - The agent may push server-side updates as `pagestate-changed`, which re-enters the reducer via `PAGE_STATE_RESTORED`.
+- When the agent stops saving (the initial load failed, the connection was lost, the session expired, or the launch couldn't connect), it says so through `initial-state-changed`, `connection-lost`, `session-expired` and `error`. `save-status.js` shows a small notice for each of these, with a polite live region and, where the agent can try again, a Retry button.
 
 The Modulus agent (`apps/agent`) is the only npm-published artefact of the Modulus repo. It handles authentication, retry/backoff, offline detection, and contribution targets (so an activity's progress can also roll up into a "book" or "chapter" accumulator). No learner PII crosses the boundary into activity code — the agent only exposes an opaque `user.id` and `user.full_name`.
 

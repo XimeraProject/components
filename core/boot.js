@@ -1,5 +1,6 @@
 import { initialModel, modelToPageState } from './model.js';
 import { runReduce } from './update.js';
+import { watchSaveStatus } from './save-status.js';
 import { render } from './render.js';
 import { calculateProgress } from './progress.js';
 import { getMounts } from './mounts.js';
@@ -64,6 +65,12 @@ export async function boot(agent, options = {}) {
     options.confirmReset ??
     ((msg) => (typeof window !== 'undefined' ? window.confirm(msg) : true));
   const shouldMountReset = options.mountResetControl !== false;
+
+  // Tell the learner when their work stops being saved (failed initial
+  // load, lost connection, expired session). Set up before waiting for
+  // the agent: its live region must be in the page before the first
+  // announcement, and a failed load is reported before `ready` fires.
+  watchSaveStatus(agent);
 
   await new Promise((resolve) => {
     agent.onReady(() => {

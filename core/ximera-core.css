@@ -779,13 +779,70 @@ p.noindent {
   color: transparent;
 }
 
+/* ─── Save status ────────────────────────────────────────────────────────── */
+
+/* The notice save-status.js shows when the agent reports that work on the
+   page isn't being saved, with data-state naming the problem. Its message
+   is a polite live region, which has to stay in the accessibility tree
+   while there is nothing to report, so the box is clipped then rather
+   than display:none'd. */
+#ximera-save-status:not([data-state]) {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+#ximera-save-status[data-state] {
+  position: fixed;
+  z-index: 1000;
+  bottom: 1em;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(36em, calc(100vw - 2em));
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  padding: 0.6em 0.9em;
+  font-family: var(--ximera-font-sans);
+  font-size: 0.9em;
+  color: #333;
+  background: var(--ximera-color-env-caution-bg);
+  border: 1px solid var(--ximera-color-env-caution);
+  border-left-width: 4px;
+  border-radius: var(--ximera-radius);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+
+#ximera-save-status p {
+  margin: 0;
+}
+
+/* Retry looks like the reset button (below), at the notice's text size. */
+#ximera-save-status .ximera-retry-btn {
+  flex: none;
+  font-size: inherit;
+  white-space: nowrap;
+}
+
+#ximera-save-status .ximera-retry-btn[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.75;
+}
+
 /* ─── Reset control ──────────────────────────────────────────────────────── */
 
 #ximera-page-controls {
   margin: 1em 0;
 }
 
-.ximera-reset-btn {
+.ximera-reset-btn,
+.ximera-retry-btn {
   display: inline-block;
   padding: var(--ximera-btn-padding-y) var(--ximera-btn-padding-x);
   font-size: 0.9em;
@@ -796,12 +853,14 @@ p.noindent {
   cursor: pointer;
 }
 
-.ximera-reset-btn:hover {
+.ximera-reset-btn:hover,
+.ximera-retry-btn:hover {
   background: var(--ximera-color-neutral-hover);
   border-color: var(--ximera-color-muted-fg);
 }
 
-.ximera-reset-btn:focus {
+.ximera-reset-btn:focus,
+.ximera-retry-btn:focus {
   outline: var(--ximera-focus-ring);
   outline-offset: var(--ximera-focus-ring-offset);
 }

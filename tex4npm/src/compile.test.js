@@ -44,11 +44,11 @@ describe('makeTexInputs', () => {
     assert.ok(result.startsWith('/project/.tex4npm/texmf//'));
   });
 
-  it('includes a trailing colon to preserve default TeX paths', () => {
+  it('includes a trailing path delimiter to preserve default TeX paths', () => {
     const orig = process.env.TEXINPUTS;
     delete process.env.TEXINPUTS;
     try {
-      assert.ok(makeTexInputs('/p').endsWith(':'));
+      assert.ok(makeTexInputs('/p').endsWith(path.delimiter));
     } finally {
       if (orig !== undefined) process.env.TEXINPUTS = orig;
     }
@@ -59,6 +59,30 @@ describe('makeTexInputs', () => {
     process.env.TEXINPUTS = '/existing';
     try {
       assert.ok(makeTexInputs('/p').includes('/existing'));
+    } finally {
+      if (orig !== undefined) process.env.TEXINPUTS = orig;
+      else delete process.env.TEXINPUTS;
+    }
+  });
+
+  it('separates entries with ":" on POSIX and ";" on Windows', () => {
+    const orig = process.env.TEXINPUTS;
+    try {
+      delete process.env.TEXINPUTS;
+      assert.equal(
+        makeTexInputs('/project/.tex4npm/texmf', path.posix.delimiter),
+        '/project/.tex4npm/texmf//:'
+      );
+      assert.equal(
+        makeTexInputs('C:\\project\\.tex4npm\\texmf', path.win32.delimiter),
+        'C:\\project\\.tex4npm\\texmf//;'
+      );
+
+      process.env.TEXINPUTS = 'C:\\existing';
+      assert.equal(
+        makeTexInputs('C:\\project\\.tex4npm\\texmf', path.win32.delimiter),
+        'C:\\project\\.tex4npm\\texmf//;C:\\existing'
+      );
     } finally {
       if (orig !== undefined) process.env.TEXINPUTS = orig;
       else delete process.env.TEXINPUTS;
@@ -107,6 +131,14 @@ describe('compile call sequence', () => {
     await compile(makeTexPath(), BASE_CONFIG, { run });
     assert.ok(calls.find(c => c.cmd === 'tex4ht').args.includes('-f/stem'));
     assert.ok(calls.find(c => c.cmd === 't4ht').args.includes('-f/stem'));
+  });
+
+  it('passes the staged texmf in TEXINPUTS to pdflatex and latex', async () => {
+    const { calls, run } = makeRecorder();
+    await compile(makeTexPath(), BASE_CONFIG, { run });
+    const latexCalls = calls.filter(c => c.cmd === 'pdflatex' || c.cmd === 'latex');
+    const expected = `${BASE_CONFIG.tex4npmTexmf}//${path.delimiter}`;
+    assert.ok(latexCalls.every(c => c.opts.env.TEXINPUTS.startsWith(expected)));
   });
 
   it('does not pass modified TEXINPUTS to tex4ht or t4ht', async () => {

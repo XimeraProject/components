@@ -118,6 +118,36 @@ describe('compile call sequence', () => {
     assert.ok(!t4htCall.opts?.env?.TEXINPUTS);
   });
 
+  it('reports nonzero TeX passes without aborting recoverable builds', async () => {
+    const { calls, run } = makeRecorder();
+    const warnings = [];
+    const failingRun = async (cmd, args, opts) => {
+      const result = await run(cmd, args, opts);
+      return cmd === 'pdflatex'
+        ? { ...result, exitCode: 1, stdout: '! Undefined control sequence.' }
+        : { ...result, exitCode: 0 };
+    };
+    const files = await compile(makeTexPath(), BASE_CONFIG, {
+      run: failingRun, warn: msg => warnings.push(msg),
+    });
+    assert.equal(calls.length, 5);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /TeX process exited 1/);
+    assert.match(warnings[0], /PDF pass/);
+    assert.match(warnings[0], /Undefined control sequence/);
+    assert.ok(files.some(f => f.endsWith('stem.html')));
+  });
+
+  it('does not warn on successful TeX passes', async () => {
+    const { run } = makeRecorder();
+    const warnings = [];
+    await compile(makeTexPath(), BASE_CONFIG, {
+      run: async (...args) => ({ ...await run(...args), exitCode: 0 }),
+      warn: msg => warnings.push(msg),
+    });
+    assert.deepEqual(warnings, []);
+  });
+
   it('returns files listed in stem.lg', async () => {
     const { run } = makeRecorder();
     const files = await compile(makeTexPath(), BASE_CONFIG, { run });

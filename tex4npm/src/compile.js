@@ -41,7 +41,7 @@ export function makeTexInputs(tex4npmTexmf) {
 //
 // run: injectable subprocess executor (defaults to execa). Tests pass a
 // recording fake to verify the call sequence without spawning real processes.
-export async function compile(texPath, config, { run = execa } = {}) {
+export async function compile(texPath, config, { run = execa, warn = console.warn } = {}) {
   const dir = path.dirname(texPath);
   const stem = path.basename(texPath, '.tex');
 
@@ -53,6 +53,22 @@ export async function compile(texPath, config, { run = execa } = {}) {
   const latexOpts = { cwd: dir, env: latexEnv, reject: false };
   const tex4htOpts = { cwd: dir };
 
+  // Nonstop TeX passes can recover from errors and produce usable artifacts.
+  // Keep that behavior for now, but don't silently report a clean build.
+  async function runLatex(command, args, pass) {
+    const result = await run(command, args, latexOpts);
+    if (result.exitCode === undefined || result.exitCode === 0) return result;
+    const output = [result.stdout, result.stderr].filter(Boolean).join('\n');
+    const lines = output.split(/\r?\n/);
+    const diagnostic = lines.filter(line =>
+      /^! |LaTeX Error:|Undefined control sequence|Emergency stop|Fatal error|\.tex:\d+:/.test(line));
+    const excerpt = (diagnostic.length ? diagnostic.slice(0, 20) : lines.slice(-20))
+      .join('\n').slice(0, 6000);
+    warn(`  ! TeX process exited ${result.exitCode}: ${texPath} (${command}, ${pass})` +
+      (excerpt ? '\n' + excerpt : ''));
+    return result;
+  }
+
   const pdflatexArg =
     `\\PassOptionsToClass{tikzexport}{ximera}` +
     `\\PassOptionsToClass{xake}{ximera}` +
@@ -60,11 +76,11 @@ export async function compile(texPath, config, { run = execa } = {}) {
     `\\nonstopmode\\input{${stem}}`;
 
   // pdflatex pass: tikzexport + .aux generation
-  await run('pdflatex', [...LATEX_FLAGS, pdflatexArg], latexOpts);
+  await runLatex('pdflatex', [...LATEX_FLAGS, pdflatexArg], 'PDF pass');
 
   // latex passes with tex4ht.sty injection (2 or 3, per config.passes)
   for (let i = 0; i < config.passes; i++) {
-    await run('latex', [...LATEX_FLAGS, tex4htArg(stem)], latexOpts);
+    await runLatex('latex', [...LATEX_FLAGS, tex4htArg(stem)], `HTML pass ${i + 1}`);
   }
 
   // tex4ht: DVI → HTML. Writes stem.lg listing its output files.

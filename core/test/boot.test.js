@@ -242,3 +242,55 @@ test('mountFixture rejects with the error a mount threw', { timeout: 5000 }, asy
   await mountFixture(`<div class="problem-environment" id="p-1"></div>`);
   assert.equal(inspect().model['p-1'].available, true);
 });
+
+test('a throwing renderer is logged and boot and dispatch still render the rest and persist', { timeout: 5000 }, async () => {
+  resetKernel();
+  register('.b', () => {}, { answerable: true });
+  register('.a', () => {}, { answerable: true });
+  // .b's renderer is broken. It is registered first, so it runs first in
+  // every render pass.
+  registerRender('.b', () => { throw new Error('b bug'); });
+  registerRender('.a', (el, entry) => { el.dataset.state = entry.complete ? 'correct' : 'fresh'; });
+  registerReducer('test:COMPLETE', (m, msg) => ({
+    ...m, [msg.id]: { ...m[msg.id], complete: true },
+  }));
+
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args);
+  try {
+    const { agent } = await mountFixture(`
+      <div class="problem-environment" id="p-1"><span class="b" id="b-1"></span></div>
+      <div class="problem-environment" id="p-2"><span class="a" id="a-1"></span></div>`,
+      { mountResetControl: false });
+
+    // Boot finished: the first render logged .b's failure and still drew
+    // .a, and the initial state was persisted.
+    assert.equal(logged.length, 1);
+    assert.match(logged[0][0], /render for selector "\.b" threw on #b-1/);
+    assert.equal(logged[0][1].message, 'b bug');
+    assert.equal(document.getElementById('a-1').dataset.state, 'fresh');
+    assert.equal(agent.pageStateCalls.length, 1);
+
+    dispatch({ type: 'test:COMPLETE', id: 'a-1' });
+    assert.equal(document.getElementById('a-1').dataset.state, 'correct');
+
+    // Completing b-1 re-renders it, and it throws again. The change still
+    // propagates, renders and is saved.
+    dispatch({ type: 'test:COMPLETE', id: 'b-1' });
+    assert.equal(logged.length, 2);
+    assert.equal(document.getElementById('p-1').dataset.state, 'available complete experienced');
+    assert.deepEqual(agent.lastPageState, inspect().model);
+    assert.equal(agent.lastProgress, 1);
+
+    // A reset re-renders every entry it clears, b-1 first. a-1 still goes
+    // back to its fresh state and the reset is saved.
+    dispatch({ type: 'RESET_WORK' });
+    assert.equal(logged.length, 3);
+    assert.equal(document.getElementById('a-1').dataset.state, 'fresh');
+    assert.deepEqual(agent.lastPageState, inspect().model);
+    assert.equal(agent.lastProgress, 0);
+  } finally {
+    console.error = originalError;
+  }
+});

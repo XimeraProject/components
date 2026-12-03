@@ -65,7 +65,17 @@ export function render(model, previousModel = null) {
         projectBuiltIn(el, model[el.id] ?? {});
         rendered.add(el.id);
       }
-      fn(el, model[el.id] ?? {}, model);
+      // One component's bug must not take the page down with it. An
+      // uncaught throw here would skip every later element and renderer
+      // in this pass, and everything its caller does next: boot()'s
+      // initial persist and resolve, or dispatch()'s setPageState /
+      // setProgress, so the learner's change would not be saved. Log the
+      // failure and move on to the next element.
+      try {
+        fn(el, model[el.id] ?? {}, model);
+      } catch (error) {
+        console.error(`ximera-core: render for selector "${selector}" threw on #${el.id}`, error);
+      }
     }
   }
 }

@@ -94,8 +94,17 @@ export async function compile(texPath, config, { run = execa, warn = console.war
   await runLatex('pdflatex', [...LATEX_FLAGS, pdflatexArg], 'PDF pass');
 
   // latex passes with tex4ht.sty injection (2 or 3, per config.passes)
+  const early = process.env.XM_TEX4HT_STARTUP === 'early';
+  // With early startup the first file TeX opens may be a package, not the
+  // activity. Explicitly retain the activity's jobname for downstream tools.
+  const htmlFlags = early ? [...LATEX_FLAGS, '-jobname=' + stem] : LATEX_FLAGS;
   for (let i = 0; i < config.passes; i++) {
-    await runLatex('latex', [...LATEX_FLAGS, tex4htArg(stem, { early: process.env.XM_TEX4HT_STARTUP === 'early' })], `HTML pass ${i + 1}`);
+    const result = await runLatex('latex', [...htmlFlags, tex4htArg(stem, { early })], `HTML pass ${i + 1}`);
+    if (early && process.env.XM_TEX_DIAGNOSTICS === 'full' && result.exitCode === 0) {
+      // A zero exit alone does not establish that the expected DVI exists.
+      // Keep the transcript available even when TeX reports success.
+      console.log([result.stdout, result.stderr].filter(Boolean).join('\n'));
+    }
   }
 
   // tex4ht: DVI → HTML. Writes stem.lg listing its output files.

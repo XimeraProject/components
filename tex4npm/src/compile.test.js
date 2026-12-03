@@ -113,6 +113,22 @@ describe('compile call sequence', () => {
     assert.ok(latexCalls.every(c => c.args.includes('-recorder')));
   });
 
+  it('pins the activity jobname in early startup mode', async () => {
+    const orig = process.env.XM_TEX4HT_STARTUP;
+    process.env.XM_TEX4HT_STARTUP = 'early';
+    try {
+      const { calls, run } = makeRecorder();
+      await compile(makeTexPath(), BASE_CONFIG, { run });
+      const htmlCalls = calls.filter(c => c.cmd === 'latex');
+      assert.equal(htmlCalls.length, 2);
+      assert.ok(htmlCalls.every(c => c.args.includes('-jobname=stem')));
+      assert.ok(htmlCalls.every(c => c.args.at(-1) === tex4htArg('stem', { early: true })));
+    } finally {
+      if (orig === undefined) delete process.env.XM_TEX4HT_STARTUP;
+      else process.env.XM_TEX4HT_STARTUP = orig;
+    }
+  });
+
   it('passes -f/stem to tex4ht and t4ht', async () => {
     const { calls, run } = makeRecorder();
     await compile(makeTexPath(), BASE_CONFIG, { run });

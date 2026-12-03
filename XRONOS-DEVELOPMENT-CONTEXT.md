@@ -1,0 +1,66 @@
+# Xronos development context: new Ximera ecosystem
+
+Living handoff notes for development in the xronosuf fork. Read this first when resuming work in a new conversation. This is not an upstream specification, a finished user guide, or a claim of feature completeness. Update this file as decisions, source audits, experiments and fixes accumulate; replace superseded findings and retain important unresolved questions. Do not treat upstream README/ARCHITECTURE claims as proof of implementation.
+
+## Evidence convention
+
+- **Intent/team context**: goals or discussion reported by the Xronos maintainer; not necessarily an agreed specification.
+- **Source-inspected**: observed in a particular source revision; runtime behavior not necessarily verified.
+- **Tested**: record the actual command/environment, version and outcome.
+- **Open**: proposed work, hypothesis or unverified behavior.
+
+Baseline (2026-12-03):
+- [XimeraProject/components](https://github.com/XimeraProject/components) and [xronosuf/components](https://github.com/xronosuf/components) main were identical at `de5711aba1769b4f44fa93bae98a91a381d28300` before adding these notes.
+- [Modulus](https://github.com/Modulus-Learning/app.modulus-learning.org) main inspected at `980f712d4f1376f6af5022977ca0c706edc186c7`.
+- [Jeffrey-Kuan/ximera-sandbox](https://github.com/Jeffrey-Kuan/ximera-sandbox) inspected at `8a520e9bebc9935419932249f288ea5b060af353`; its Getting Started guide and accessibility workshop materials were reviewed.
+- [xronosuf/ximeraNewSys-sandbox](https://github.com/xronosuf/ximeraNewSys-sandbox) is the Xronos-owned copy of that template; manual GitHub Actions deployment [succeeded](https://github.com/xronosuf/ximeraNewSys-sandbox/actions/runs/47121475002) at `306f685fbf508ea3634bb3d084cbf387bf984295`. Maintainer reached the beginning of step 7 (editing content); no content edits yet reported. This is the publication proof of concept, not a permanent separate authoring sandbox requirement.
+
+## System boundaries and intended transition
+
+Intent/team context: separate publishing and student services. Static Ximera content can live on GitHub Pages, object storage or another ordinary web host, independently of any Ximera application server. Interactive content should be usable without institutional authentication for ungraded use. Graded work on the new stack requires Modulus (institutional or hosted); Modulus owns student identity, academic scope, persisted state, progress and LMS integration. This is a deliberate break with the classic application-server publishing/runtime stack, not a requirement to keep that stack working with new publications.
+
+Maintainer reports that legacy Ximera/Xronos pages can be linked to Modulus using LTI 1.1 as a partial transition. Verify the actual compatibility mechanism and configuration before relying on it; do not confuse this with the new static client + Modulus LTI 1.3 workflow. Existing authored content is a valuable migration and regression corpus, but preservation of old internal mechanisms or every legacy behavior is not a blanket requirement.
+
+## tex4npm and components
+
+Intent/team context (provisional): Jim's tex4npm work aims at one npm-like dependency model for TeX, JS, CSS and related components, with versioning and selective dependencies rather than maintaining a monolithic assumed TeX package environment. Verify the broader TeX distribution/minimal-install ambition; the current compiler still invokes external TeX Live tools and does not replace a TeX distribution or automatically fetch arbitrary CTAN dependencies. Preferred author experience discussed by the team: load all standard Ximera components by default; advanced authors may opt out/selectively streamline (possibly a blacklist). No final configuration design yet.
+
+Source-inspected:
+- `tex4npm/src/stage.js`: scans top-level/scoped node_modules manifests with a latex field; stages cls/sty/4ht/cfg into a private texmf tree; generates imports for every discovered package's JS and CSS, independently of activity usepackage calls. Staging is not LaTeX activation. Jeff explicitly installs all 15 @ximera packages and loads most component styles via his own ximera-components.sty, used by the shared preamble. Some facilities (problem, outcomes, Desmos, etc.) remain in core; not all features are separate npm packages.
+- `tex4npm/src/cli.js`, `config.js`, `discover.js`, `deps.js`, `graph.js`, `dirty.js`: build orchestration, source discovery, literal TeX dependency graph, SHA-1 incremental metadata. `compile.js`: pdfLaTeX (tikzexport/xake), LaTeX DVI passes, tex4ht, t4ht. `artifacts.js`, `postprocess.js`: artifact handling, HTML transforms, package hooks, bundle refs. `bundle.js`: esbuild JS/CSS. `xourse.js`: manifests, landing pages, scoped copies. `deploy.js`: optional S3 upload. GitHub Pages is a separate deployment workflow.
+- `core/latex/ximera.dtx` and src/*.dtx generate cls/4ht/cfg files via the Makefile into latex/dist; edit sources and regenerate, not generated files. Coordinate with recent classic class work where relevant.
+- Components typically have .sty, .4ht, CSS, JS entry, optional postprocess hooks and tests. `core/model.js`, `update.js`, `render.js`, `mounts.js`, `boot.js`, `progress.js`: page-local model, reducers, rendering, mount registration, agent communication, recursive problem progress. `chrome/`: branding, page shell and xourse navigation.
+- Existence of a macro, component, option, or unit test is not proof of functional behavior. Multiple choice, select-all, word choice, free response, hints, foldables, video, questions, outcomes and more have source implementations but need browser/compilation regression coverage.
+
+## Sage and validators (early implementation priorities)
+
+Intent/team context: Sage integration is known planned work assigned to the Xronos maintainer, not an unexpected omission. Prioritize it soon after establishing a safe development environment. Distinguish build-time SageTeX (.sagetex.sage/.sout) from runtime SageCell service interaction and randomized student activities. Determine how runtime results and persisted seeds/state interact with grading; do not assume build-time execution replaces runtime randomization.
+
+Source-inspected: README/ARCHITECTURE describe optional Sage execution, but tex4npm/src/compile.js does not execute Sage at the inspected revision. core/latex/src/interactives/sagemath.dtx retains TeX support and emits Sage script elements; browser execution not established. artifacts.js treats .sout/.scmd as temporary outputs. Custom validators: several legacy dtx inclusions are commented out; answer/ximera-answer.sty accepts validator as a no-op, answer/postprocess.js transfers format and tolerance, answer/index.js uses math-expressions for local checking. Test real behavior and implement intended features. Recent answer-capture work in classic Ximera may inform the design, but no integration decision yet.
+
+## Modulus connection and cumulative grading
+
+Source-inspected at the baseline Modulus revision:
+- See [docs/15-agent.md](https://github.com/Modulus-Learning/app.modulus-learning.org/blob/main/docs/15-agent.md), [17-cumulative-progress.md](https://github.com/Modulus-Learning/app.modulus-learning.org/blob/main/docs/17-cumulative-progress.md), [13-lti.md](https://github.com/Modulus-Learning/app.modulus-learning.org/blob/main/docs/13-lti.md), [14-lti-score-submission.md](https://github.com/Modulus-Learning/app.modulus-learning.org/blob/main/docs/14-lti-score-submission.md). Some docs preserve superseded proposals; read updates and verify code.
+- Modulus identifies activities by canonical origin + path, ignoring query/fragment; progress/page state isolated by learner, activity and academic scope. LTI deep links select an activity URL, launch adds modulus and scope_id query params, current agent remembers issuer/scope for navigation. Current agent validates issuer against central registry; institutional/self-hosted setup and override behavior need review.
+- Modulus does not know Ximera's xourse hierarchy. Current agent addContributionTarget({url,factor}) permits multiple targets; backend applies increase in source high-water mark times factor, caps target progress and updates target LTI line items. See apps/agent/src/core/agent.ts and packages/core/src/modules/agent/activity-state/services/progress.ts. Unknown activities can be registered on demand subject to allowlist; activity codes are separate from umbrella contributions. Lazy-created pages are not automatically linked to an activity code for analytics.
+- Open: one Canvas assignment per lesson/xourse should be possible through a target URL and weighted child contributions; Ximera needs to define targets/weights, register before any progress reporting and render aggregate progress. No such registration found in core boot or xourse/chrome paths inspected. A landing page with no problems currently calculates 1.0 and boot reports it, so beware instant full grade on umbrella pages. Avoid changing weights or adding targets after progress has already been credited without a reconciliation plan (increment-based aggregation).
+- Scoped copies (e.g. /sandbox/first-steps/main.html vs /first-steps/main.html) have distinct Modulus identity even if HTML canonical links identify the same source. Decide desired grade/state semantics and stable URLs.
+- Version blocker: sandbox pins agent 0.9.1 while Modulus source changelog reaches 0.13.1; current Ximera imports a ModulusAgent constructor but newer agent uses createModulusAgent factory. Exact historical client API and wire compatibility unverified. Upgrade deliberately and test against a matching backend; do not treat current Modulus capabilities as available in the pinned sandbox.
+
+## Accessibility and Jeff's proof of concept
+
+The sandbox is not a stock package demonstration: deploy.yml patches installed answer extraction selectors and xourse image rewriting; injects intent config; applies image, SVG and iframe fixes after build; compiles tagged PDFs separately (warnings/skips on failures). It also has actual TeX/4ht overlays (latex/ximera-components.sty, xm-a11y.4ht, xm-links.4ht, xm-table.4ht, xmintent.sty) and extra browser accessibility scripts under static/. Its npm overrides pin agent 0.9.1 and math-expressions 2.0.0-alpha96. Preserve reference via the upstream template and recorded commit rather than automatically carrying all patches forward.
+
+Development preference: structural semantics at class/4ht source, interactive semantics in component runtime, style in CSS, use registered postprocess hooks when the transformation genuinely requires generated HTML. Avoid fragile workflow-only search/replace or duplicate browser logic where the responsible upstream component can be fixed. Evaluate each accessibility modification individually; don't assume stock Ximera has the demonstrated accessibility behavior. Tagged PDF work is separate from HTML and may draw on the existing Xronos tagging work.
+
+## Development workflow and current priorities
+
+1. Convert the existing Xronos-owned sandbox into a proper development environment rather than maintaining a permanent copy of Jeff's setup. Reference baseline already recorded above; optional archive branch only if useful, no need to create one now.
+2. Configure dependency resolution from local components checkout (file dependencies, workspace or linking; verify a single shared core instance). Build generated class files and serve dist via local HTTP / private Codespaces forwarding. No npm registry publishing needed for routine testing. Pin toolchain and external dependencies. Move necessary workflow-only steps into repeatable dev/build scripts or correct their source implementations; don't assume bare npm run build replicates Jeff's site.
+3. Prefer explicit clean builds initially: watch observes source root, not arbitrary component changes outside it; no xourse materialization in inspected watch path; JS postprocess changes may not invalidate HTML. Compiler ignores some TeX exit codes; improve diagnostic checks. Add tests before depending on incremental behavior.
+4. Establish small regression fixtures for all standard features (HTML, PDF where appropriate, state, correctness, accessible behavior). Test missing/broken features, not merely whether compilation succeeds. Start Sage implementation early once the dev setup is safe.
+5. Investigate matching Modulus client/server versions, local server setup, and a three-page lesson with one LTI grade (approximately 1/3 per equally weighted complete page, not 100% on landing). Test scope, reset, navigation, state restoration, passback and visibility of failed submissions. Consider analytics and trust boundaries.
+6. Expand to representative MAC1140/MAC2233 content and then full courses. No production publication or student-data changes during experiments.
+
+Status: initial read-only source audits and successful template publication only; no local development build, browser regression run, Sage integration, or end-to-end LTI test completed. Update this reference after each substantial investigation or implementation milestone, including actual results and remaining uncertainties.

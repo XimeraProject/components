@@ -36,20 +36,63 @@ export function parseFormattedInput(format, input) {
   if (format === 'integer') {
     // Strict: reject anything that isn't a bare signed integer. parseInt
     // would silently accept "17.5" and drop the fractional; the spec's
-    // Example 10 requires that to be rejected.
+    // Example 10 requires that to be rejected. An explicit sign ("+5") is
+    // still a bare integer, and the legacy parseInt took it.
     const trimmed = String(input).trim();
-    if (!/^-?\d+$/.test(trimmed)) return undefined;
+    if (!/^[+-]?\d+$/.test(trimmed)) return undefined;
     return parseInt(trimmed, 10);
   }
   if (format === 'float') {
+    // Every whole-string decimal spelling the legacy parseFloat took: a
+    // leading sign, "3.", ".5", and an exponent ("1.5e-3" — also how an
+    // author may write the key). Trailing junk ("1.5abc"), which parseFloat
+    // silently cut off, is still rejected.
     const trimmed = String(input).trim();
-    if (!/^-?\d+(\.\d+)?$/.test(trimmed) && !/^-?\.\d+$/.test(trimmed)) return undefined;
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)) return undefined;
     return parseFloat(trimmed);
   }
   if (format === 'string') return input;
   // default: expression
-  try { return Expression.fromText(input); }
-  catch { try { return Expression.fromLatex(input); } catch { return undefined; } }
+  try { return Expression.fromText(scriptBracesToParens(input)); }
+  catch { try { return Expression.fromLatex(dropTexStyle(input)); } catch { return undefined; } }
+}
+
+// math-expressions' text grammar reads {…} as a set and does not throw, so
+// LaTeX-style grouping after ^ or _ ("x^{2}", "e^{2x}", "a_{1}") comes back
+// with a *set* as the exponent and never reaches the fromLatex fallback.
+// That hits students who type the braces, and keys like \answer{e^{2x}}
+// that are read as text. A set is never meant in those positions, so turn
+// just those brace pairs into parentheses before the text parse. Braces
+// anywhere else ("{1,2}") still mean a set, and fromLatex still gets the
+// untouched input.
+function scriptBracesToParens(text) {
+  if (typeof text !== 'string' || !text.includes('{')) return text;
+  let out = '';
+  const closers = [];   // what each open `{` must be closed with
+  for (const ch of text) {
+    if (ch === '{') {
+      const grouping = /[\^_]\s*$/.test(out);
+      closers.push(grouping ? ')' : '}');
+      out += grouping ? '(' : '{';
+    } else if (ch === '}' && closers.length > 0) {
+      out += closers.pop();
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+// math-expressions' fromLatex throws "Unrecognized latex command" on \dfrac,
+// \tfrac and the style switches (\displaystyle, \textstyle, …), so a key
+// like \answer{\dfrac{6}{2}} had no parse at all and nothing a student typed
+// could match it. These only change how a formula is set, not what it means:
+// read \dfrac/\tfrac as \frac and drop the switches before the LaTeX parse.
+function dropTexStyle(tex) {
+  if (typeof tex !== 'string') return tex;
+  return tex
+    .replace(/\\[dt]frac(?![a-zA-Z])/g, '\\frac')
+    .replace(/\\(?:display|text|script|scriptscript)style(?![a-zA-Z])/g, '');
 }
 
 // Prefer MathML for the correct side when we're in expression mode and MathJax
@@ -58,10 +101,32 @@ export function parseFormattedInput(format, input) {
 // (macros, spacing, environments) round-trip cleanly through it. Falls back
 // to the text/latex path when no MathML is available or parsing fails.
 export function parseCorrect(format, correctText, correctMathml) {
+  correctMathml = mstyleToMrow(correctMathml);
   if ((format === undefined || format === 'expression') && correctMathml) {
     try { return Expression.fromMml(correctMathml); } catch { /* fall through */ }
   }
+  if (format === undefined || format === 'expression') {
+    // The key is authored TeX, so read it with the LaTeX grammar before the
+    // text-first order that suits what students type. This is the common
+    // case, not a rare fallback: MathJax 4's tex2mml marks every implied
+    // multiplication with <mo>&#x2062;</mo> (INVISIBLE TIMES) and fromMml
+    // throws on it, so keys like "n x^{n-1}" always end up here. The text
+    // grammar misreads TeX — "{(x+7)}^{2}" as a set squared, "re^{rx}" as
+    // the function re — and a wrong key marks correct answers wrong.
+    try { return Expression.fromLatex(dropTexStyle(correctText)); } catch { /* fall through */ }
+  }
   return parseFormattedInput(format, correctText);
+}
+
+// MathJax writes \dfrac, \displaystyle and the other style switches as an
+// <mstyle> wrapper. math-expressions' fromMml doesn't know that element and,
+// instead of throwing, drops it together with everything inside it:
+// \dfrac{6}{2} comes back as a blank and \dfrac{x}{2}+1 as just +1 (so "1"
+// was accepted). An <mstyle> is an <mrow> with presentation attributes, so
+// hand it to fromMml as one.
+function mstyleToMrow(mml) {
+  if (typeof mml !== 'string') return mml;
+  return mml.replace(/<mstyle\b[^>]*>/g, '<mrow>').replace(/<\/mstyle>/g, '</mrow>');
 }
 
 export function checkAnswer(response, correctText, format, tolerance, correctMathml) {
@@ -75,6 +140,13 @@ export function checkAnswer(response, correctText, format, tolerance, correctMat
   const tol = tolerance === undefined || tolerance === '' ? undefined : Number(tolerance);
 
   if (tol !== undefined && (format === 'float' || format === undefined || format === 'expression')) {
+    // An exact symbolic match is correct whatever the tolerance. Without
+    // this a key with a free variable (\answer[tolerance=.001]{2x}) can
+    // never be matched — neither side evaluates to a number, so even "2x"
+    // itself was rejected.
+    if (format !== 'float') {
+      try { if (student.equals(correct)) return true; } catch { /* numeric path */ }
+    }
     // Both sides evaluated numerically; absolute tolerance.
     const s = (format === 'float') ? student : safeEval(student);
     const c = (format === 'float') ? correct : safeEval(correct);
@@ -403,10 +475,10 @@ async function updatePopover(input, popover, format) {
   // "syntax error" popover.
   let latex;
   try {
-    latex = Expression.fromText(text).tex();
+    latex = Expression.fromText(scriptBracesToParens(text)).tex();
   } catch {
     try {
-      latex = Expression.fromLatex(text).tex();
+      latex = Expression.fromLatex(dropTexStyle(text)).tex();
     } catch {
       popover.hidden = true;
       return;

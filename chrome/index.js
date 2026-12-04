@@ -1,9 +1,13 @@
-// ximera-chrome runtime entry — drives the navbar progress bar entirely from
-// the `.problem-environment[data-state]` values ximera-core sets on render.
-// This is a local, Modulus-independent stand-in: the number it shows mirrors
-// what ximera-core computes in progress.js (recursive average of `complete`
-// over the problem tree), so page progress works whether or not a Modulus
-// backend is connected.
+// ximera-chrome runtime entry — drives the navbar progress bar from the
+// number ximera-core publishes on <html data-ximera-progress> after every
+// render (core/boot.js). That is the same value core sends to
+// agent.setProgress(), so the bar and the reported grade cannot disagree,
+// and page progress works whether or not a Modulus backend is connected.
+//
+// The attribute is:
+//   absent       — core has not booted yet
+//   ""           — no problem environments on the page
+//   "0" … "1"    — progress over the existing problem tree
 
 if (typeof document !== 'undefined') {
   if (document.readyState === 'loading') {
@@ -21,13 +25,17 @@ function hydrateProgress() {
   const value = bar.querySelector('.ximera-progress-value');
   if (!fill) return;
 
+  const root = document.documentElement;
+
   function update() {
-    const progress = pageProgress();
+    const progress = pageProgress(root);
+    if (progress === undefined) return;   // core not booted — keep the 0% placeholder
     if (progress === null) {
-      // No problems on page — hide the bar entirely rather than showing 100%.
+      // No problem environments on page — hide the bar entirely rather than showing 100%.
       bar.style.display = 'none';
       return;
     }
+    bar.style.display = '';
     const pct = Math.round(progress * 100);
     fill.style.width = `${pct}%`;
     if (value) value.textContent = `${pct}%`;
@@ -36,44 +44,21 @@ function hydrateProgress() {
 
   update();
 
-  // React to state changes anywhere in the tree — ximera-core toggles
-  // data-state on .problem-environment as answers come in.
-  const observer = new MutationObserver(update);
-  for (const el of document.querySelectorAll('.problem-environment')) {
-    observer.observe(el, { attributes: true, attributeFilter: ['data-state'] });
+  // React to every progress change — ximera-core rewrites the attribute
+  // as answers come in.
+  new MutationObserver(update)
+    .observe(root, { attributes: true, attributeFilter: ['data-ximera-progress'] });
+}
+
+// Read the progress ximera-core published. Returns [0,1]; null when the
+// page has no problem environments (so the caller can hide the bar); undefined
+// while core has not published anything yet. A page with no problem
+// environments at all is known to have no progress bar without waiting for core.
+function pageProgress(root) {
+  const raw = root.dataset.ximeraProgress;
+  if (raw === undefined) {
+    return document.querySelector('.problem-environment') ? undefined : null;
   }
-}
-
-// Recursive average of `complete` over the top-level problem tree, matching
-// ximera-core/progress.js. Returns [0,1], or null when the page has no
-// problems (so the caller can hide the bar).
-function pageProgress() {
-  const topLevel = topLevelProblems();
-  if (topLevel.length === 0) return null;
-  const total = topLevel.reduce((sum, el) => sum + nodeProgress(el), 0);
-  return total / topLevel.length;
-}
-
-function nodeProgress(el) {
-  const children = childProblems(el);
-  const self = isComplete(el) ? 1 : 0;
-  if (children.length === 0) return self;
-  const childSum = children.reduce((sum, c) => sum + nodeProgress(c), 0);
-  return (childSum + self) / (children.length + 1);
-}
-
-function topLevelProblems() {
-  return [...document.querySelectorAll('.problem-environment')]
-    .filter(el => !el.parentElement?.closest('.problem-environment'));
-}
-
-function childProblems(el) {
-  return [...el.querySelectorAll('.problem-environment')]
-    .filter(child => child.parentElement?.closest('.problem-environment') === el);
-}
-
-// data-state is a space-joined token list (e.g. "available complete"), so test
-// for the token rather than string-equality against the whole attribute.
-function isComplete(el) {
-  return (el.dataset.state ?? '').split(/\s+/).includes('complete');
+  const progress = raw === '' ? NaN : Number(raw);
+  return Number.isFinite(progress) ? progress : null;
 }

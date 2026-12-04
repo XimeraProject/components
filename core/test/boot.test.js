@@ -321,3 +321,34 @@ test('mountFixture fails on renderer errors at boot and during dispatch', async 
     resetKernel();
   }
 });
+
+test('published progress follows the unchanged grade calculation on boot, update and reset', async () => {
+  resetKernel();
+  register('.a', () => {}, { answerable: true });
+  registerReducer('test-a:COMPLETE', (m, msg) => ({
+    ...m, [msg.id]: { ...m[msg.id], complete: true },
+  }));
+  const { agent } = await mountFixture(
+    '<div class="theorem-like problem-environment theorem" id="t-1"></div>' +
+    '<div class="problem-environment" id="p-1"><span class="a" id="a-1"></span></div>'
+  );
+  assert.equal(agent.lastProgress, 0);
+  assert.equal(document.documentElement.dataset.ximeraProgress, '0');
+  dispatch({ type: 'test-a:COMPLETE', id: 'a-1' });
+  // Theorem exclusion is deliberately not implemented by this refactor.
+  assert.equal(agent.lastProgress, 0.5);
+  assert.equal(document.documentElement.dataset.ximeraProgress, '0.5');
+  dispatch({ type: 'RESET_WORK' });
+  assert.equal(agent.lastProgress, 0);
+  assert.equal(document.documentElement.dataset.ximeraProgress, '0');
+});
+
+test('published progress distinguishes no environments from a theorem-only page without changing grades', async () => {
+  resetKernel();
+  let { agent } = await mountFixture('<p>Just text.</p>');
+  assert.equal(agent.lastProgress, 1);
+  assert.equal(document.documentElement.dataset.ximeraProgress, '');
+  ({ agent } = await mountFixture('<div class="theorem-like problem-environment theorem" id="t-1"></div>'));
+  assert.equal(agent.lastProgress, 0);
+  assert.equal(document.documentElement.dataset.ximeraProgress, '0');
+});

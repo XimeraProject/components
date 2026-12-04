@@ -142,7 +142,7 @@ Each case in the reducer returns a new model. On any `*_CHECK` that lands `corre
 
 ### Progress
 
-`progress.js` recursively averages `state.complete` over the tree of `.problem-environment` elements to compute a `[0,1]` score. That score is what Modulus receives via `agent.setProgress(...)` and eventually flows to Canvas.
+`progress.js` recursively averages `state.complete` over the tree of `.problem-environment` elements to compute a `[0,1]` score. That score is what Modulus receives via `agent.setProgress(...)` and eventually flows to Canvas. The kernel publishes the same computed value on `<html data-ximera-progress>` for chrome; an empty attribute hides the bar on a page with no problem environments. This does not change which environments count toward progress.
 
 ---
 

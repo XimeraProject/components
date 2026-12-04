@@ -46,8 +46,20 @@ export function dispatch(msg) {
     } finally {
       suppressPageStateEcho = false;
     }
-    agentRef.setProgress(calculateProgress(model));
+    reportProgress(agentRef);
   }
+}
+
+// Publish the same local progress value to chrome that we send to Modulus.
+// An empty attribute hides the bar only when there are no problem environments;
+// this is presentation metadata, not a change to grading eligibility.
+function reportProgress(agent) {
+  const progress = calculateProgress(model);
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.ximeraProgress =
+      document.querySelector('.problem-environment') ? String(progress) : '';
+  }
+  agent.setProgress(progress);
 }
 
 // boot(agent, options?): wire up the kernel to a Modulus agent (or a mock).
@@ -121,7 +133,7 @@ export async function boot(agent, options = {}) {
       // Persist the initial state so an offline/first-visit page still
       // reports its baseline progress.
       agent.setPageState(modelToPageState(model));
-      agent.setProgress(calculateProgress(model));
+      reportProgress(agent);
 
       resolve();
     });
@@ -182,6 +194,9 @@ export function _resetBoot() {
   agentRef = null;
   bootedOnce = false;
   mountErrors = [];
+  if (typeof document !== 'undefined') {
+    document.documentElement.removeAttribute('data-ximera-progress');
+  }
 }
 
 export function _getModel() {

@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'fs/promises';
+import { readFile, writeFile, copyFile, mkdir, realpath, stat } from 'fs/promises';
 import { load } from 'cheerio';
 import { pathToFileURL } from 'url';
 import path from 'path';
@@ -22,6 +22,7 @@ export async function postprocess(htmlPath, flsInputs, projectRoot, outDir, {
 
   ensureCharset($);
   unwrapSvgObjects($);
+  await recoverReferencedSvgArtifacts($, htmlPath, projectRoot, outDir);
   await inlineSvgImages($, path.dirname(htmlPath));
   removeEmptyParas($);
   await injectDependencyMeta($, flsInputs, projectRoot);
@@ -73,6 +74,46 @@ export function unwrapSvgObjects($) {
       }
     }
   });
+}
+
+// TeX4ht/t4ht and child TeX processes can create SVGs that are absent
+// from the parent .fls and the .lg File: list. The HTML reference is a
+// second source of artifact discovery, after ordinary artifact copying.
+// Recover only referenced local SVGs from the mirrored source directory;
+// never scan or publish arbitrary files from the source tree.
+export async function recoverReferencedSvgArtifacts($, htmlPath, projectRoot, outDir) {
+  const htmlDir = path.dirname(htmlPath);
+  const relativeDir = path.relative(outDir, htmlDir);
+  if (!within(outDir, htmlDir)) return;
+  const sourceDir = path.resolve(projectRoot, relativeDir);
+  const realRoot = await realpath(projectRoot);
+
+  const sources = new Set($('img[src$=".svg"]').toArray().map(el => $(el).attr('src')));
+  for (const src of sources) {
+    if (!src || /^(?:[a-z][a-z0-9+.-]*:|\/|\\)/i.test(src) || /[\\?#]/.test(src)) continue;
+    const dest = path.resolve(htmlDir, src);
+    const source = path.resolve(sourceDir, src);
+    if (!within(outDir, dest) || !within(projectRoot, source) || source === dest) continue;
+    // Keep the artifact already collected by .fls/.lg when present.
+    try { if ((await stat(dest)).isFile()) continue; }
+    catch (err) { if (err.code !== 'ENOENT') throw err; }
+    let resolved;
+    try {
+      resolved = await realpath(source);
+      if (!within(realRoot, resolved) || !(await stat(resolved)).isFile()) continue;
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+      console.warn('  ! Missing SVG artifact: ' + src + ' referenced by ' + htmlPath);
+      continue;
+    }
+    await mkdir(path.dirname(dest), { recursive: true });
+    await copyFile(resolved, dest);
+  }
+}
+
+function within(root, target) {
+  const rel = path.relative(root, target);
+  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 }
 
 // Replace every <img src="*.svg"> with the inlined <svg> element from that

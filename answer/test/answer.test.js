@@ -484,3 +484,30 @@ test('announce: state pushed by the server is not announced', async () => {
   assert.equal(inspect().model['a-1'].correct, true);
   assert.equal(spoken(), '');
 });
+
+test('unparseable nth-root key is explained and does not mark work incorrect', async () => {
+  const html = oneIntFixture()
+    .replace('data-correct-text="17"', 'data-correct-text="\\foo" data-correct-mathml="&lt;math&gt;&lt;mroot&gt;&lt;mn&gt;8&lt;/mn&gt;&lt;mn&gt;3&lt;/mn&gt;&lt;/mroot&gt;&lt;/math&gt;"');
+  const { agent } = await setup(html);
+  const input = document.querySelector('.ximera-answer-input');
+  const btn = document.querySelector('.ximera-check-btn');
+  const notice = document.querySelector('.ximera-answer-unavailable');
+  assert.ok(notice);
+  assert.match(notice.textContent, /checking is unavailable/);
+  assert.equal(input.getAttribute('aria-describedby'), notice.id);
+  assert.equal(btn.disabled, true);
+  assert.equal(input.disabled, false);
+  input.value = '2';
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  // Even a direct CHECK (or Enter) cannot record an incorrect attempt.
+  const before = inspect().model['a-1'];
+  dispatch({ type: 'ximera-answer:CHECK', id: 'a-1', correctText: '\\foo',
+    correctMathml: '<math><mroot><mn>8</mn><mn>3</mn></mroot></math>' });
+  const after = inspect().model['a-1'];
+  assert.equal(after, before);
+  assert.equal(after.response, '2');
+  assert.notEqual(after.correct, true);
+  assert.equal(after.attempt, undefined);
+  assert.equal(agent.lastProgress, 0);
+});
+

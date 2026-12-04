@@ -6,7 +6,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkAnswer } from '../index.js';
+import { checkAnswer, parseCorrect } from '../index.js';
 
 // Rows from specs/components/ximera-answer.md §10 Example 10.
 const rows = [
@@ -258,3 +258,38 @@ test('parseCorrect: prefers MathML over correctText when both usable', () => {
     false,
   );
 });
+
+// MathML for \sqrt[n]{n^2} as MathJax serializes it (<mroot> radicand index).
+// math-expressions 2.x's fromMml reads the index as the radicand (n^(1/n)),
+// so an nth-root key has to come from the TeX source.
+const NTH_ROOT_MML =
+  '<math><mroot><msup><mi>n</mi><mn>2</mn></msup><mi>n</mi></mroot></math>';
+
+test('MathML: nth-root key keeps its radicand', () => {
+  assert.equal(
+    checkAnswer('n^(2/n)', '\\sqrt[n]{n^2}', undefined, undefined, NTH_ROOT_MML),
+    true,
+  );
+  assert.equal(
+    checkAnswer('(n^2)^(1/n)', '\\sqrt[n]{n^2}', undefined, undefined, NTH_ROOT_MML),
+    true,
+  );
+  assert.equal(
+    checkAnswer('n^(1/n)', '\\sqrt[n]{n^2}', undefined, undefined, NTH_ROOT_MML),
+    false,
+  );
+});
+
+test('MathML: nth-root key never falls back to the known incorrect reader', () => {
+  const CBRT_8_MML = '<math><mroot><mn>8</mn><mn>3</mn></mroot></math>';
+  assert.equal(parseCorrect(undefined, '\\foo', CBRT_8_MML), undefined);
+  assert.equal(parseCorrect(undefined, '\\sqrt[3]{\\foo}', CBRT_8_MML), undefined);
+  assert.equal(checkAnswer('2', '\\foo', undefined, undefined, CBRT_8_MML), false);
+  assert.equal(checkAnswer('3^(1/3)', '\\foo', undefined, undefined, CBRT_8_MML), false);
+});
+
+test('nth-root source works without MathML', () => {
+  assert.equal(checkAnswer('n^(2/n)', '\\sqrt[n]{n^2}'), true);
+  assert.equal(checkAnswer('n^(1/n)', '\\sqrt[n]{n^2}'), false);
+});
+

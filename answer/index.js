@@ -101,7 +101,22 @@ function dropTexStyle(tex) {
 // TeX source, so constructs math-expressions' own fromLatex can't handle
 // (macros, spacing, environments) round-trip cleanly through it. Falls back
 // to the text/latex path when no MathML is available or parsing fails.
+// The pinned math-expressions MathML reader reads an mroot's index as
+// both index and radicand. Never grade against that corrupted tree.
+// For an explicit \sqrt[index]{radicand} use the authored TeX directly;
+// a macro-expanded root without explicit source cannot safely use this
+// workaround. Remove this guard only after validating a fixed reader.
+function requiresNthRootSource(format, text, mml) {
+  return (format === undefined || format === 'expression') &&
+    (/<mroot(?:[\s/>])/.test(mml ?? '') || /\\sqrt\s*\[/.test(text ?? ''));
+}
+
 export function parseCorrect(format, correctText, correctMathml) {
+  if (requiresNthRootSource(format, correctText, correctMathml)) {
+    if (!/\\sqrt\s*\[/.test(correctText ?? '')) return undefined;
+    try { return Expression.fromLatex(dropTexStyle(correctText)); }
+    catch { return undefined; }
+  }
   correctMathml = mstyleToMrow(correctMathml);
   if ((format === undefined || format === 'expression') && correctMathml) {
     try { return Expression.fromMml(correctMathml); } catch { /* fall through */ }
@@ -118,6 +133,11 @@ export function parseCorrect(format, correctText, correctMathml) {
 function mstyleToMrow(mml) {
   if (typeof mml !== 'string') return mml;
   return mml.replace(/<mstyle\b[^>]*>/g, '<mrow>').replace(/<\/mstyle>/g, '</mrow>');
+}
+
+function nthRootKeyUnavailable(format, text, mml) {
+  return requiresNthRootSource(format, text, mml) &&
+    parseCorrect(format, text, mml) === undefined;
 }
 
 export function checkAnswer(response, correctText, format, tolerance, correctMathml) {
@@ -172,6 +192,8 @@ registerReducer('ximera-answer:CHECK', (model, msg) => {
   if (prev.correct === true) return model;                     // already locked
   const response = (prev.response ?? '').trim();
   if (response === '') return model;                           // no-op empty
+  // An unsupported authored key is not an incorrect student attempt.
+  if (nthRootKeyUnavailable(msg.format, msg.correctText, msg.correctMathml)) return model;
   const correct = checkAnswer(
     response, msg.correctText, msg.format, msg.tolerance, msg.correctMathml,
   );
@@ -356,6 +378,20 @@ async function mountPhaseB(el, dispatchFn) {
     attrs: { 'data-answer-id': el.id },
   });
   group.appendChild(btn);
+
+  if (nthRootKeyUnavailable(checkExtras.format, checkExtras.correctText, checkExtras.correctMathml)) {
+    const notice = document.createElement('span');
+    notice.id = el.id + '-key-unavailable';
+    notice.className = 'ximera-answer-unavailable';
+    notice.textContent = ' Answer checking is unavailable for this question. Please contact your instructor.';
+    // Place the notice outside MathJax's hidden phantom and keep typed work
+    // editable. Do not record an attempt or award credit for an unknown key.
+    (el.closest('.ximera-math-with-answers') ?? el).after(notice);
+    input.setAttribute('aria-describedby', notice.id);
+    btn.disabled = true;
+    btn.setAttribute('aria-label', 'answer checking unavailable');
+    console.warn('ximera-answer: cannot safely parse nth-root key for #' + el.id);
+  }
 
   const popover = document.createElement('div');
   popover.className = 'ximera-math-popover';

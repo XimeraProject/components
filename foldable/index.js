@@ -51,6 +51,9 @@ register('.foldable', (foldable, dispatch) => {
   button.type = 'button';
   button.className = 'foldable-toggle';
   button.setAttribute('aria-controls', foldable.id);
+  // The icon is its only content and is aria-hidden, so name it here.
+  // aria-expanded tells whether the section is open.
+  button.setAttribute('aria-label', 'Show or hide section');
   button.setAttribute('aria-expanded', 'true');
   button.dataset.state = 'open';
   // FontAwesome 6 chevron (same glyph the check/submit buttons pull from).

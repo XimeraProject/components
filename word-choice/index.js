@@ -30,6 +30,28 @@ import {
   withResultAnnouncement,
 } from '@ximera/core/kernel';
 
+// Each mount's MathJax follow-up (see the end of the mount), so tests can
+// await them via mountReady(). Nothing awaits these in production.
+const mountPromises = [];
+
+export const mountReady = () => Promise.allSettled(mountPromises);
+
+// Resolves with window.MathJax once MathJax has finished typesetting the
+// page, or with undefined straight away on a page that doesn't load
+// MathJax. Until MathJax's script has run, window.MathJax is the page's
+// config object, which has no `startup`: poll for it as ximera-answer
+// does, and give up after `timeoutMs`.
+async function mathJaxAfterFirstTypeset(timeoutMs = 10000, intervalMs = 50) {
+  if (typeof window === 'undefined' || !window.MathJax) return undefined;
+  const deadline = Date.now() + timeoutMs;
+  while (!window.MathJax?.startup) {
+    if (Date.now() >= deadline) return undefined;
+    await new Promise(resolve => setTimeout(resolve, intervalMs));
+  }
+  await window.MathJax.startup.promise;
+  return window.MathJax;
+}
+
 registerReducer('ximera-word-choice:SELECT', (model, msg) => {
   const prev = model[msg.problemId] ?? {};
   if (prev.correct === true) return model;              // locked (CONTRACT §7 rule 4)
@@ -90,6 +112,9 @@ register('.word-choice', (el, dispatch) => {
   const widget = document.createElement('span');
   widget.className = 'ximera-word-select';
   widget.setAttribute('role', 'combobox');
+  // A combobox's name comes only from a label, never from its content.
+  widget.setAttribute('aria-label', 'Choose an answer');
+  widget.setAttribute('aria-controls', `${el.id}-listbox`);
   widget.setAttribute('aria-haspopup', 'listbox');
   widget.setAttribute('aria-expanded', 'false');
   widget.setAttribute('aria-disabled', 'false');
@@ -107,6 +132,7 @@ register('.word-choice', (el, dispatch) => {
 
   const panel = document.createElement('span');
   panel.className = 'ximera-word-select__panel';
+  panel.id = `${el.id}-listbox`;
   panel.setAttribute('role', 'listbox');
   panel.hidden = true;
 
@@ -129,6 +155,21 @@ register('.word-choice', (el, dispatch) => {
   for (const choice of choices) choice.style.display = 'none';
 
   el.prepend(widget);
+
+  // The copies above, and the one render puts in the display, can be made
+  // before MathJax has typeset the page: the agent is often ready first,
+  // while MathJax is still fetching extensions and fonts. Once a pass has
+  // collected its math, MathJax doesn't look for more, so a copy made
+  // during the pass keeps raw TeX such as \(x\). After that first pass,
+  // typeset whatever math the copies still hold. Copies that are already
+  // typeset have no TeX left, so this leaves them alone.
+  mountPromises.push(
+    mathJaxAfterFirstTypeset()
+      .then(mj => mj?.typesetPromise?.([panel, display]))
+      .catch(err => {
+        console.warn(`ximera-word-choice: typesetting the choices failed for #${el.id}:`, err);
+      })
+  );
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 

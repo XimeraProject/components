@@ -1,4 +1,5 @@
 import { execa } from 'execa';
+import { readFile } from 'fs/promises';
 import path from 'path';
 import { parseLgFile } from './artifacts.js';
 
@@ -37,11 +38,11 @@ export function makeTexInputs(tex4npmTexmf, delimiter = path.delimiter) {
 // Compile a single .tex file through the full pipeline:
 //   pdflatex → latex×passes → tex4ht → t4ht
 //
-// Returns the list of files tex4ht wrote to the source directory.
+// Returns artifacts and structured recoverable TeX diagnostics.
 //
 // run: injectable subprocess executor (defaults to execa). Tests pass a
 // recording fake to verify the call sequence without spawning real processes.
-export async function compile(texPath, config, { run = execa, warn = console.warn } = {}) {
+export async function compile(texPath, config, { run = execa } = {}) {
   const dir = path.dirname(texPath);
   const stem = path.basename(texPath, '.tex');
 
@@ -50,27 +51,31 @@ export async function compile(texPath, config, { run = execa, warn = console.war
   const latexEnv = { ...process.env, TEXINPUTS: makeTexInputs(config.tex4npmTexmf) };
   // Avoid wrapping long staged package paths across multiple diagnostic lines.
   if (!latexEnv.max_print_line) latexEnv.max_print_line = '1000';
-  // latex exits 1 on recoverable warnings under -interaction=nonstopmode; reject:false
+  // latex may exit nonzero on recoverable errors under -interaction=nonstopmode; reject:false
   // lets us continue. If no .dvi is produced, tex4ht will fail with a real error.
   const latexOpts = { cwd: dir, env: latexEnv, reject: false };
   const tex4htOpts = { cwd: dir };
 
-  // Nonstop TeX passes can recover from errors and produce usable artifacts.
-  // Keep that behavior for now, but don't silently report a clean build.
+  // Collect each failing pass's log before the next pass overwrites it.
+  // Keep unique error lines, but retain which passes failed.
+  const latexErrors = new Set();
+  const latexPassFailures = [];
+  const diagnostics = () => ({ latexErrors: [...latexErrors], latexPassFailures });
   async function runLatex(command, args, pass) {
     const result = await run(command, args, latexOpts);
-    if (result.exitCode === undefined || result.exitCode === 0) return result;
     const output = [result.stdout, result.stderr].filter(Boolean).join('\n');
-    const lines = output.split(/\r?\n/);
-    const diagnostic = lines.filter(line =>
-      /^! |LaTeX Error:|Undefined control sequence|Emergency stop|Fatal error|\.tex:\d+:/.test(line));
-    const warnings = lines.filter(line => /TeX4ht warning|LaTeX Warning:|Package .* Warning:/.test(line));
-    const excerpt = process.env.XM_TEX_DIAGNOSTICS === 'full' ? output :
-      (diagnostic.length ? diagnostic.slice(0, 20) :
-        warnings.length ? warnings.slice(0, 20) : lines.slice(-20))
-      .join('\n').slice(0, 6000);
-    warn(`  ! TeX process exited ${result.exitCode}: ${texPath} (${command}, ${pass})` +
-      (excerpt ? '\n' + excerpt : ''));
+    if (process.env.XM_TEX_DIAGNOSTICS === 'full') {
+      console.log('TeX transcript: ' + texPath + ' (' + command + ', ' + pass + ')\n' + output);
+    }
+    if (!result.exitCode && !result.signal && !result.failed) return result;
+    const status = result.signal ? 'signal ' + result.signal : 'code ' + result.exitCode;
+    latexPassFailures.push('TeX process exited ' + status + ': ' + texPath + ' (' + command + ', ' + pass + ')');
+    const width = Number(latexEnv.max_print_line) || 79;
+    const errors = await readLogErrors(path.join(dir, stem + '.log'), width);
+    // Child TeX errors may appear in stdout without appearing in the parent log.
+    const combined = [...errors, ...parseLogErrors(output, width)];
+    if (combined.length === 0) combined.push(command + ' exited with ' + status);
+    for (const error of combined) latexErrors.add(error);
     return result;
   }
 
@@ -80,31 +85,52 @@ export async function compile(texPath, config, { run = execa, warn = console.war
     `\\PassOptionsToClass{xake}{xourse}` +
     `\\nonstopmode\\input{${stem}}`;
 
-  // pdflatex pass: tikzexport + .aux generation
-  await runLatex('pdflatex', [...LATEX_FLAGS, pdflatexArg], 'PDF pass');
-
-  // latex passes with tex4ht.sty injection (2 or 3, per config.passes)
-  // With early startup the first file TeX opens may be a package, not the
-  // activity. Explicitly retain the activity's jobname for downstream tools.
-  const htmlFlags = [...LATEX_FLAGS, '-jobname=' + stem];
-  for (let i = 0; i < config.passes; i++) {
-    const result = await runLatex('latex', [...htmlFlags, tex4htArg(stem)], `HTML pass ${i + 1}`);
-    if (process.env.XM_TEX_DIAGNOSTICS === 'full' && result.exitCode === 0) {
-      // A zero exit alone does not establish that the expected DVI exists.
-      // Keep the transcript available even when TeX reports success.
-      console.log([result.stdout, result.stderr].filter(Boolean).join('\n'));
+  try {
+    // Keep the verified startup and author-selected jobname.
+    await runLatex('pdflatex', [...LATEX_FLAGS, pdflatexArg], 'PDF pass');
+    const htmlFlags = [...LATEX_FLAGS, '-jobname=' + stem];
+    for (let i = 0; i < config.passes; i++) {
+      await runLatex('latex', [...htmlFlags, tex4htArg(stem)], 'HTML pass ' + (i + 1));
     }
+    await run('tex4ht', ['-f/' + stem, ...TEX4HT_OPTIONS], tex4htOpts);
+    const files = await parseLgFile(path.join(dir, stem + '.lg'), dir);
+    await run('t4ht', ['-f/' + stem], tex4htOpts);
+    return { files, ...diagnostics() };
+  } catch (err) {
+    Object.assign(err, diagnostics());
+    throw err;
   }
 
-  // tex4ht: DVI → HTML. Writes stem.lg listing its output files.
-  await run('tex4ht', [`-f/${stem}`, ...TEX4HT_OPTIONS], tex4htOpts);
+}
 
-  // Read .lg before t4ht so we have the authoritative file list from tex4ht.
-  const tex4htFiles = await parseLgFile(path.join(dir, `${stem}.lg`), dir);
+// TeX wraps log lines at max_print_line, 79 columns by default in both
+// TeX Live and MiKTeX.
+const LOG_WRAP_LENGTH = 79;
 
-  // t4ht: post-processing (.lg → CSS, images, etc.)
-  await run('t4ht', [`-f/${stem}`], tex4htOpts);
+// Extract error messages from a .log written with -file-line-error: lines of
+// the form "file:line: message" and "! message" (the "! " is dropped).
+export function parseLogErrors(log, wrapLength = LOG_WRAP_LENGTH) {
+  // Rejoin wrapped lines first, so long paths and messages are matched whole.
+  const lines = [];
+  let wrapped = false;
+  for (const line of log.split(/\r?\n/)) {
+    if (wrapped && !/^.+:\d+: |^! /.test(line)) lines[lines.length - 1] += line;
+    else lines.push(line);
+    wrapped = line.length === wrapLength;
+  }
 
-  return tex4htFiles;
+  return lines
+    .filter(line => /^.+:\d+: |^! /.test(line))
+    // pdfTeX's "==> Fatal error occurred" only restates the error before it.
+    .filter(line => !line.includes('==> Fatal error occurred'))
+    .map(line => line.replace(/^! /, '').trim());
+}
+
+async function readLogErrors(logPath, wrapLength) {
+  try {
+    return parseLogErrors(await readFile(logPath, 'utf8'), wrapLength);
+  } catch {
+    return [];
+  }
 }
 

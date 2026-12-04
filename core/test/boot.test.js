@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { mountFixture, resetKernel, inspect, createMockAgent } from '../conformance.js';
-import { register, registerReducer, dispatch, boot } from '../kernel.js';
+import { register, registerReducer, registerRender, dispatch, boot } from '../kernel.js';
 
 test('boot dispatches AGENT_READY_OFFLINE on empty pageState', async () => {
   resetKernel();
@@ -241,4 +241,114 @@ test('mountFixture rejects with the error a mount threw', { timeout: 5000 }, asy
   resetKernel();
   await mountFixture(`<div class="problem-environment" id="p-1"></div>`);
   assert.equal(inspect().model['p-1'].available, true);
+});
+
+test('a throwing renderer is logged and boot and dispatch still render the rest and persist', { timeout: 5000 }, async () => {
+  resetKernel();
+  register('.b', () => {}, { answerable: true });
+  register('.a', () => {}, { answerable: true });
+  // .b's renderer is broken. It is registered first, so it runs first in
+  // every render pass.
+  registerRender('.b', () => { throw new Error('b bug'); });
+  registerRender('.a', (el, entry) => { el.dataset.state = entry.complete ? 'correct' : 'fresh'; });
+  registerReducer('test:COMPLETE', (m, msg) => ({
+    ...m, [msg.id]: { ...m[msg.id], complete: true },
+  }));
+
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args);
+  try {
+    const { agent } = await mountFixture(`
+      <div class="problem-environment" id="p-1"><span class="b" id="b-1"></span></div>
+      <div class="problem-environment" id="p-2"><span class="a" id="a-1"></span></div>`,
+      { mountResetControl: false, allowRenderErrors: true });
+
+    // Boot finished: the first render logged .b's failure and still drew
+    // .a, and the initial state was persisted.
+    assert.equal(logged.length, 1);
+    assert.match(logged[0][0], /render for selector "\.b" threw on #b-1/);
+    assert.equal(logged[0][1].message, 'b bug');
+    assert.equal(document.getElementById('a-1').dataset.state, 'fresh');
+    assert.equal(agent.pageStateCalls.length, 1);
+
+    dispatch({ type: 'test:COMPLETE', id: 'a-1' });
+    assert.equal(document.getElementById('a-1').dataset.state, 'correct');
+
+    // Completing b-1 re-renders it, and it throws again. The change still
+    // propagates, renders and is saved.
+    dispatch({ type: 'test:COMPLETE', id: 'b-1' });
+    assert.equal(logged.length, 2);
+    assert.equal(document.getElementById('p-1').dataset.state, 'available complete experienced');
+    assert.deepEqual(agent.lastPageState, inspect().model);
+    assert.equal(agent.lastProgress, 1);
+
+    // A reset re-renders every entry it clears, b-1 first. a-1 still goes
+    // back to its fresh state and the reset is saved.
+    dispatch({ type: 'RESET_WORK' });
+    assert.equal(logged.length, 3);
+    assert.equal(document.getElementById('a-1').dataset.state, 'fresh');
+    assert.deepEqual(agent.lastPageState, inspect().model);
+    assert.equal(agent.lastProgress, 0);
+  } finally {
+    console.error = originalError;
+  }
+});
+
+test('mountFixture fails on renderer errors at boot and during dispatch', async () => {
+  resetKernel();
+  register('.a', () => {}, { answerable: true });
+  registerRender('.a', () => { throw new Error('initial renderer bug'); });
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    await assert.rejects(
+      mountFixture('<div class="problem-environment" id="p"><span class="a" id="a"></span></div>'),
+      /initial renderer bug/
+    );
+    resetKernel();
+    register('.a', () => {}, { answerable: true });
+    registerReducer('test:COMPLETE', (m, msg) => ({
+      ...m, [msg.id]: { ...m[msg.id], complete: true },
+    }));
+    registerRender('.a', (el, entry) => {
+      if (entry.complete) throw new Error('later renderer bug');
+    });
+    await mountFixture('<div class="problem-environment" id="p"><span class="a" id="a"></span></div>');
+    assert.throws(() => dispatch({ type: 'test:COMPLETE', id: 'a' }), /later renderer bug/);
+  } finally {
+    console.error = originalError;
+    resetKernel();
+  }
+});
+
+test('published progress follows the unchanged grade calculation on boot, update and reset', async () => {
+  resetKernel();
+  register('.a', () => {}, { answerable: true });
+  registerReducer('test-a:COMPLETE', (m, msg) => ({
+    ...m, [msg.id]: { ...m[msg.id], complete: true },
+  }));
+  const { agent } = await mountFixture(
+    '<div class="theorem-like problem-environment theorem" id="t-1"></div>' +
+    '<div class="problem-environment" id="p-1"><span class="a" id="a-1"></span></div>'
+  );
+  assert.equal(agent.lastProgress, 0);
+  assert.equal(document.documentElement.dataset.ximeraProgress, '0');
+  dispatch({ type: 'test-a:COMPLETE', id: 'a-1' });
+  // Theorem exclusion is deliberately not implemented by this refactor.
+  assert.equal(agent.lastProgress, 0.5);
+  assert.equal(document.documentElement.dataset.ximeraProgress, '0.5');
+  dispatch({ type: 'RESET_WORK' });
+  assert.equal(agent.lastProgress, 0);
+  assert.equal(document.documentElement.dataset.ximeraProgress, '0');
+});
+
+test('published progress distinguishes no environments from a theorem-only page without changing grades', async () => {
+  resetKernel();
+  let { agent } = await mountFixture('<p>Just text.</p>');
+  assert.equal(agent.lastProgress, 1);
+  assert.equal(document.documentElement.dataset.ximeraProgress, '');
+  ({ agent } = await mountFixture('<div class="theorem-like problem-environment theorem" id="t-1"></div>'));
+  assert.equal(agent.lastProgress, 0);
+  assert.equal(document.documentElement.dataset.ximeraProgress, '0');
 });

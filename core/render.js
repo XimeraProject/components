@@ -16,6 +16,16 @@
 
 const plugins = []; // [{ selector, render }]
 
+// Test-only tracking: collect during boot so the ready promise resolves,
+// then throw on subsequent render failures. Production never retains errors.
+let renderTestMode = null;
+let renderErrors = [];
+export function _setRenderTestMode(mode) {
+  renderTestMode = mode;
+  renderErrors = [];
+}
+export function _getRenderErrors() { return renderErrors; }
+
 export function registerRender(selector, render) {
   if (typeof selector !== 'string' || !selector) {
     throw new Error('registerRender: selector must be a non-empty string');
@@ -29,6 +39,7 @@ export function registerRender(selector, render) {
 // Test-only.
 export function _resetRenderPlugins() {
   plugins.length = 0;
+  _setRenderTestMode(null);
 }
 
 // ─── Main render pass ──────────────────────────────────────────────────────
@@ -65,7 +76,19 @@ export function render(model, previousModel = null) {
         projectBuiltIn(el, model[el.id] ?? {});
         rendered.add(el.id);
       }
-      fn(el, model[el.id] ?? {}, model);
+      // One component's bug must not take the page down with it. An
+      // uncaught throw here would skip every later element and renderer
+      // in this pass, and everything its caller does next: boot()'s
+      // initial persist and resolve, or dispatch()'s setPageState /
+      // setProgress, so the learner's change would not be saved. Log the
+      // failure and move on to the next element.
+      try {
+        fn(el, model[el.id] ?? {}, model);
+      } catch (error) {
+        console.error(`ximera-core: render for selector "${selector}" threw on #${el.id}`, error);
+        if (renderTestMode) renderErrors.push(error);
+        if (renderTestMode === 'strict') throw error;
+      }
     }
   }
 }

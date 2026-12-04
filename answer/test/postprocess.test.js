@@ -246,6 +246,118 @@ describe('extractAnswerBlanks', () => {
 
 });
 
+// tex4ht's mathjax mode writes AMS display environments as
+//   <div class='mathjax-env mathjax-align*'>\begin{align*} … \end{align*}</div>
+// (raw TeX, `&` escaped as &amp;, a space between a macro and its argument).
+// The markup below is shaped like a compiled page: see src/align.html in
+// kisonecat/samplePages.
+describe('extractAnswerBlanks — display environments (div.mathjax-env)', () => {
+  const ALIGN_STAR =
+    "<p class='noindent'>Compute:</p>" +
+    "<div class='mathjax-env mathjax-align*'>\\begin{align*} " +
+    '\\int _0^1 2x\\,dx &amp; = \\answer {1} \\\\ ' +
+    '\\int _0^1 3x^2\\,dx &amp; = \\answer [format=float,tolerance=0.01]{1.0} + \\answer {\\frac {0}{2}} ' +
+    '\\end{align*}</div>' +
+    "<p class='noindent'>Done.</p>";
+
+  it('creates a state-holder for \\answer inside align*', () => {
+    const $ = load(
+      "<div class='mathjax-env mathjax-align*'>\\begin{align*} 1 + 1 &amp; = \\answer {2} \\end{align*}</div>"
+    );
+    extractAnswerBlanks($);
+    assert.equal($('.answer.respondable').length, 1);
+    assert.equal($('.answer.respondable').attr('data-correct-text'), '2');
+    assert.ok(!$('div.mathjax-env').text().includes('\\answer'));
+  });
+
+  it('handles several \\answer across rows, keeping options and nested braces', () => {
+    const $ = load(ALIGN_STAR);
+    extractAnswerBlanks($);
+    const holders = $('.answer.respondable');
+    assert.equal(holders.length, 3);
+    assert.deepEqual(
+      holders.map((_, el) => $(el).attr('data-correct-text')).toArray(),
+      ['1', '1.0', '\\frac {0}{2}'],
+    );
+    assert.equal(holders.eq(1).attr('data-format'), 'float');
+    assert.equal(holders.eq(1).attr('data-tolerance'), '0.01');
+    // Every state-holder points at a \cssId placeholder in the TeX source.
+    const tex = $('div.mathjax-env').text();
+    holders.each((_, el) => {
+      assert.ok(tex.includes(`\\cssId{${$(el).attr('data-placeholder-id')}}{\\phantom{`));
+    });
+  });
+
+  it('leaves \\begin/\\end, & alignment points and \\\\ row breaks intact', () => {
+    const $ = load(ALIGN_STAR);
+    extractAnswerBlanks($);
+    const tex = $('div.mathjax-env').text();
+    assert.ok(tex.startsWith('\\begin{align*}'));
+    assert.ok(tex.endsWith('\\end{align*}'));
+    assert.ok(!tex.includes('\\answer'));
+    // Same number of alignment points and row breaks as the source.
+    assert.equal((tex.match(/&/g) ?? []).length, 2);
+    assert.equal((tex.match(/\\\\/g) ?? []).length, 1);
+    // Each placeholder sits in the cell the \answer was in: after the `&`.
+    const [row1, row2] = tex.split('\\\\');
+    assert.match(row1, /& = \\cssId\{ximera-placeholder-\d+\}/);
+    assert.match(row2, /& = \\cssId\{ximera-placeholder-\d+\}.* \+ \\cssId\{ximera-placeholder-\d+\}/);
+    // Braces still balance, so MathJax sees a well-formed environment.
+    assert.equal((tex.match(/\{/g) ?? []).length, (tex.match(/\}/g) ?? []).length);
+    // The serialized HTML keeps `&` escaped.
+    assert.ok($('div.mathjax-env').html().includes('&amp; = \\cssId{'));
+  });
+
+  it('wraps the environment + state-holders in a <div>, in place', () => {
+    const $ = load(ALIGN_STAR);
+    extractAnswerBlanks($);
+    assert.equal($('div.ximera-math-with-answers').length, 1);
+    assert.equal($('span.ximera-math-with-answers').length, 0);
+    const wrapper = $('div.ximera-math-with-answers');
+    assert.equal(wrapper.children('div.mathjax-env').length, 1);
+    assert.equal(wrapper.children('.answer.respondable').length, 3);
+    // The tex4ht classes survive, and the wrapper stays between its siblings.
+    assert.ok($('div.mathjax-env').hasClass('mathjax-align*'));
+    assert.equal(wrapper.prev().text(), 'Compute:');
+    assert.equal(wrapper.next().text(), 'Done.');
+  });
+
+  it('handles numbered environments (equation, align) the same way', () => {
+    const $ = load(
+      "<div class='mathjax-env mathjax-equation'>\\begin{equation} 2 + 2 = \\answer {4} \\end{equation}</div>" +
+      "<div class='mathjax-env mathjax-align'>\\begin{align} x &amp; = \\answer {5} \\\\ y &amp; = \\answer {6} \\end{align}</div>"
+    );
+    extractAnswerBlanks($);
+    assert.equal($('.answer.respondable').length, 3);
+    assert.equal($('div.ximera-math-with-answers').length, 2);
+    assert.ok(!$('div.mathjax-equation').text().includes('\\answer'));
+    assert.ok(!$('div.mathjax-align').text().includes('\\answer'));
+  });
+
+  it('assigns unique ids across inline math and environments on one page', () => {
+    const $ = load(
+      '<p><span class="mathjax-inline">\\(y = \\answer {7}\\)</span></p>' +
+      ALIGN_STAR
+    );
+    extractAnswerBlanks($);
+    const ids = $('.answer.respondable').map((_, el) => $(el).attr('id')).toArray();
+    assert.equal(ids.length, 4);
+    assert.equal(new Set(ids).size, 4);
+    const placeholders = $('.answer.respondable').map((_, el) => $(el).attr('data-placeholder-id')).toArray();
+    assert.equal(new Set(placeholders).size, 4);
+  });
+
+  it('leaves an environment without \\answer untouched', () => {
+    const src =
+      "<div class='mathjax-env mathjax-align*'>\\begin{align*} 1 + x &amp; = \\frac {\\frac 1x}{1+\\frac {1}{x}} \\end{align*}</div>";
+    const $ = load(src, null, false);
+    extractAnswerBlanks($);
+    assert.equal($('.ximera-math-with-answers').length, 0);
+    assert.equal($('.answer.respondable').length, 0);
+    assert.equal($('div.mathjax-env').text(), '\\begin{align*} 1 + x & = \\frac {\\frac 1x}{1+\\frac {1}{x}} \\end{align*}');
+  });
+});
+
 describe('injectMathJaxHtmlExtension', () => {
   it('adds html package to an existing tex config', () => {
     const $ = load(`<html><head>

@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, readFile, rm } from 'fs/promises';
+import { mkdtemp, writeFile, readFile, rm, mkdir } from 'fs/promises';
 import { load } from 'cheerio';
 import os from 'os';
 import path from 'path';
@@ -8,6 +8,7 @@ import {
   ensureCharset, removeEmptyParas, injectDependencyMeta, postprocess,
   injectXmjax, injectXmcss, filterXmjaxCommands,
   stripOldXimeraScripts, unwrapSvgObjects, inlineSvgImages,
+  recoverReferencedSvgArtifacts,
 } from './postprocess.js';
 
 describe('ensureCharset', () => {
@@ -328,5 +329,54 @@ describe('postprocess (integration)', () => {
     const $ = load(result);
     assert.equal($('p').length, 1);
     assert.equal($('p').text(), 'hi');
+  });
+});
+
+describe('recoverReferencedSvgArtifacts', () => {
+  let tmp, root, out, htmlPath;
+  before(async () => {
+    tmp = await mkdtemp(path.join(os.tmpdir(), 'svg-recovery-'));
+    root = path.join(tmp, 'src');
+    out = path.join(tmp, 'dist');
+    htmlPath = path.join(out, 'features', 'graphics', 'main.html');
+    await mkdir(path.join(root, 'features', 'graphics'), { recursive: true });
+    await mkdir(path.dirname(htmlPath), { recursive: true });
+  });
+  after(() => rm(tmp, { recursive: true, force: true }));
+
+  it('recovers a t4ht SVG missing from output before inlining in canonical HTML', async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>axis label</text></svg>';
+    await writeFile(path.join(root, 'features', 'graphics', 'main0x.svg'), svg);
+    await writeFile(htmlPath, '<html><body><object type="image/svg+xml" data="main0x.svg"><img src="main0x.svg" alt="[Picture]"></object></body></html>');
+    await postprocess(htmlPath, [], root, out);
+    assert.equal(await readFile(path.join(path.dirname(htmlPath), 'main0x.svg'), 'utf8'), svg);
+    const $ = load(await readFile(htmlPath, 'utf8'));
+    assert.equal($('img[src="main0x.svg"]').length, 0);
+    assert.equal($('svg text').text(), 'axis label');
+  });
+
+  it('preserves collected artifacts, skips unrelated files and external URLs', async () => {
+    await writeFile(path.join(root, 'features', 'graphics', 'existing.svg'), '<svg>source</svg>');
+    await writeFile(path.join(path.dirname(htmlPath), 'existing.svg'), '<svg>dist</svg>');
+    await writeFile(path.join(root, 'features', 'graphics', 'unreferenced.svg'), '<svg/>');
+    const $ = load('<img src="existing.svg"><img src="https://example.com/remote.svg"><img src="/absolute.svg">');
+    await recoverReferencedSvgArtifacts($, htmlPath, root, out);
+    assert.equal(await readFile(path.join(path.dirname(htmlPath), 'existing.svg'), 'utf8'), '<svg>dist</svg>');
+    await assert.rejects(readFile(path.join(path.dirname(htmlPath), 'unreferenced.svg')), { code: 'ENOENT' });
+    await assert.rejects(readFile(path.join(path.dirname(htmlPath), 'remote.svg')), { code: 'ENOENT' });
+  });
+
+  it('does not copy a referenced SVG from outside the project root', async () => {
+    await writeFile(path.join(tmp, 'outside.svg'), '<svg/>');
+    const $ = load('<img src="../../../outside.svg">');
+    await recoverReferencedSvgArtifacts($, htmlPath, root, out);
+    assert.equal(await readFile(path.join(tmp, 'outside.svg'), 'utf8'), '<svg/>');
+  });
+
+  it('recovers relative assets in a sibling project directory', async () => {
+    await mkdir(path.join(root, 'features', 'shared'), { recursive: true });
+    await writeFile(path.join(root, 'features', 'shared', 'axis.svg'), '<svg/>');
+    await recoverReferencedSvgArtifacts(load('<img src="../shared/axis.svg">'), htmlPath, root, out);
+    assert.equal(await readFile(path.join(out, 'features', 'shared', 'axis.svg'), 'utf8'), '<svg/>');
   });
 });

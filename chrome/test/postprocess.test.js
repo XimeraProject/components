@@ -24,6 +24,7 @@ describe('renderHeader', () => {
     const $ = load(html);
     assert.equal($('#ximera-progress').length, 1);
     assert.equal($('#ximera-progress').attr('role'), 'progressbar');
+    assert.equal($('#ximera-progress').attr('aria-label'), 'Page progress');
     assert.equal($('#ximera-page-controls').length, 1);
   });
 

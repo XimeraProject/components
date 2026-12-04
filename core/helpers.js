@@ -213,7 +213,11 @@ export function createSubmitButton(options) {
 //                  (radiogroup / group).
 //   buildMessage — (choiceId: string) => message object. The pilot's
 //                  namespace + payload live here.
-export function wireChoiceList(container, dispatch, { role, buildMessage }) {
+//   label        — the group's accessible name (default: 'Choose one' for
+//                  radio, 'Select all that apply' for checkbox). Left
+//                  alone if the container already has aria-label or
+//                  aria-labelledby.
+export function wireChoiceList(container, dispatch, { role, buildMessage, label }) {
   if (!container || typeof container.querySelectorAll !== 'function') return;
   if (role !== 'radio' && role !== 'checkbox') {
     throw new Error(`wireChoiceList: role must be 'radio' or 'checkbox' (got ${role})`);
@@ -226,6 +230,14 @@ export function wireChoiceList(container, dispatch, { role, buildMessage }) {
   }
 
   container.setAttribute('role', role === 'radio' ? 'radiogroup' : 'group');
+  // A radiogroup needs an accessible name (WAI-ARIA 1.2); a screen reader
+  // reads it when focus enters the group.
+  if (!container.hasAttribute('aria-label') && !container.hasAttribute('aria-labelledby')) {
+    container.setAttribute(
+      'aria-label',
+      label ?? (role === 'radio' ? 'Choose one' : 'Select all that apply')
+    );
+  }
 
   container.querySelectorAll('.choice').forEach((choice) => {
     if (!choice.id) return;

@@ -36,20 +36,64 @@ export function parseFormattedInput(format, input) {
   if (format === 'integer') {
     // Strict: reject anything that isn't a bare signed integer. parseInt
     // would silently accept "17.5" and drop the fractional; the spec's
-    // Example 10 requires that to be rejected.
+    // Example 10 requires that to be rejected. An explicit sign ("+5") is
+    // still a bare integer, and the legacy parseInt took it.
     const trimmed = String(input).trim();
-    if (!/^-?\d+$/.test(trimmed)) return undefined;
+    if (!/^[+-]?\d+$/.test(trimmed)) return undefined;
     return parseInt(trimmed, 10);
   }
   if (format === 'float') {
+    // Every whole-string decimal spelling the legacy parseFloat took: a
+    // leading sign, "3.", ".5", and an exponent ("1.5e-3" — also how an
+    // author may write the key). Trailing junk ("1.5abc"), which parseFloat
+    // silently cut off, is still rejected.
     const trimmed = String(input).trim();
-    if (!/^-?\d+(\.\d+)?$/.test(trimmed) && !/^-?\.\d+$/.test(trimmed)) return undefined;
-    return parseFloat(trimmed);
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(trimmed)) return undefined;
+    const value = parseFloat(trimmed);
+    return Number.isFinite(value) ? value : undefined;
   }
   if (format === 'string') return input;
   // default: expression
-  try { return Expression.fromText(input); }
-  catch { try { return Expression.fromLatex(input); } catch { return undefined; } }
+  try { return Expression.fromText(scriptBracesToParens(input)); }
+  catch { try { return Expression.fromLatex(dropTexStyle(input)); } catch { return undefined; } }
+}
+
+// math-expressions' text grammar reads {…} as a set and does not throw, so
+// LaTeX-style grouping after ^ or _ ("x^{2}", "e^{2x}", "a_{1}") comes back
+// with a *set* as the exponent and never reaches the fromLatex fallback.
+// That hits students who type the braces, and keys like \answer{e^{2x}}
+// that are read as text. A set is never meant in those positions, so turn
+// just those brace pairs into parentheses before the text parse. Braces
+// anywhere else ("{1,2}") still mean a set, and fromLatex still gets the
+// untouched input.
+function scriptBracesToParens(text) {
+  if (typeof text !== 'string' || !text.includes('{')) return text;
+  let out = '';
+  const closers = [];   // what each open `{` must be closed with
+  for (const ch of text) {
+    if (ch === '{') {
+      const grouping = /[\^_]\s*$/.test(out);
+      closers.push(grouping ? ')' : '}');
+      out += grouping ? '(' : '{';
+    } else if (ch === '}' && closers.length > 0) {
+      out += closers.pop();
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+// math-expressions' fromLatex throws "Unrecognized latex command" on \dfrac,
+// \tfrac and the style switches (\displaystyle, \textstyle, …), so a key
+// like \answer{\dfrac{6}{2}} had no parse at all and nothing a student typed
+// could match it. These only change how a formula is set, not what it means:
+// read \dfrac/\tfrac as \frac and drop the switches before the LaTeX parse.
+function dropTexStyle(tex) {
+  if (typeof tex !== 'string') return tex;
+  return tex
+    .replace(/\\[dt]frac(?![a-zA-Z])/g, '\\frac')
+    .replace(/\\(?:display|text|script|scriptscript)style(?![a-zA-Z])/g, '');
 }
 
 // Prefer MathML for the correct side when we're in expression mode and MathJax
@@ -57,11 +101,43 @@ export function parseFormattedInput(format, input) {
 // TeX source, so constructs math-expressions' own fromLatex can't handle
 // (macros, spacing, environments) round-trip cleanly through it. Falls back
 // to the text/latex path when no MathML is available or parsing fails.
+// The pinned math-expressions MathML reader reads an mroot's index as
+// both index and radicand. Never grade against that corrupted tree.
+// For an explicit \sqrt[index]{radicand} use the authored TeX directly;
+// a macro-expanded root without explicit source cannot safely use this
+// workaround. Remove this guard only after validating a fixed reader.
+function requiresNthRootSource(format, text, mml) {
+  return (format === undefined || format === 'expression') &&
+    (/<mroot(?:[\s/>])/.test(mml ?? '') || /\\sqrt\s*\[/.test(text ?? ''));
+}
+
 export function parseCorrect(format, correctText, correctMathml) {
+  if (requiresNthRootSource(format, correctText, correctMathml)) {
+    if (!/\\sqrt\s*\[/.test(correctText ?? '')) return undefined;
+    try { return Expression.fromLatex(dropTexStyle(correctText)); }
+    catch { return undefined; }
+  }
+  correctMathml = mstyleToMrow(correctMathml);
   if ((format === undefined || format === 'expression') && correctMathml) {
     try { return Expression.fromMml(correctMathml); } catch { /* fall through */ }
   }
   return parseFormattedInput(format, correctText);
+}
+
+// MathJax writes \dfrac, \displaystyle and the other style switches as an
+// <mstyle> wrapper. math-expressions' fromMml doesn't know that element and,
+// instead of throwing, drops it together with everything inside it:
+// \dfrac{6}{2} comes back as a blank and \dfrac{x}{2}+1 as just +1 (so "1"
+// was accepted). An <mstyle> is an <mrow> with presentation attributes, so
+// hand it to fromMml as one.
+function mstyleToMrow(mml) {
+  if (typeof mml !== 'string') return mml;
+  return mml.replace(/<mstyle\b[^>]*>/g, '<mrow>').replace(/<\/mstyle>/g, '</mrow>');
+}
+
+function nthRootKeyUnavailable(format, text, mml) {
+  return requiresNthRootSource(format, text, mml) &&
+    parseCorrect(format, text, mml) === undefined;
 }
 
 export function checkAnswer(response, correctText, format, tolerance, correctMathml) {
@@ -116,6 +192,8 @@ registerReducer('ximera-answer:CHECK', (model, msg) => {
   if (prev.correct === true) return model;                     // already locked
   const response = (prev.response ?? '').trim();
   if (response === '') return model;                           // no-op empty
+  // An unsupported authored key is not an incorrect student attempt.
+  if (nthRootKeyUnavailable(msg.format, msg.correctText, msg.correctMathml)) return model;
   const correct = checkAnswer(
     response, msg.correctText, msg.format, msg.tolerance, msg.correctMathml,
   );
@@ -301,6 +379,20 @@ async function mountPhaseB(el, dispatchFn) {
   });
   group.appendChild(btn);
 
+  if (nthRootKeyUnavailable(checkExtras.format, checkExtras.correctText, checkExtras.correctMathml)) {
+    const notice = document.createElement('span');
+    notice.id = el.id + '-key-unavailable';
+    notice.className = 'ximera-answer-unavailable';
+    notice.textContent = ' Answer checking is unavailable for this question. Please contact your instructor.';
+    // Place the notice outside MathJax's hidden phantom and keep typed work
+    // editable. Do not record an attempt or award credit for an unknown key.
+    (el.closest('.ximera-math-with-answers') ?? el).after(notice);
+    input.setAttribute('aria-describedby', notice.id);
+    btn.disabled = true;
+    btn.setAttribute('aria-label', 'answer checking unavailable');
+    console.warn('ximera-answer: cannot safely parse nth-root key for #' + el.id);
+  }
+
   const popover = document.createElement('div');
   popover.className = 'ximera-math-popover';
   popover.setAttribute('role', 'tooltip');
@@ -403,10 +495,10 @@ async function updatePopover(input, popover, format) {
   // "syntax error" popover.
   let latex;
   try {
-    latex = Expression.fromText(text).tex();
+    latex = Expression.fromText(scriptBracesToParens(text)).tex();
   } catch {
     try {
-      latex = Expression.fromLatex(text).tex();
+      latex = Expression.fromLatex(dropTexStyle(text)).tex();
     } catch {
       popover.hidden = true;
       return;

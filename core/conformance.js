@@ -23,18 +23,34 @@ import { _resetBoot, _getModel, _getAgent, _getMountErrors, dispatch, boot } fro
 // 'pagestate-changed' — mirrors the real @modulus-learning/agent, which does
 // this on every write. Default false so existing tests remain unchanged;
 // boot.test.js uses true to exercise the echo-suppression guard.
+// authStatus: if given (e.g. { status: 'authenticated' }), the mock also
+// has the real agent's connection accessors (authStatus,
+// isInitialStateLoaded, isConnectionLost) and its retry() /
+// reloadInitialState(), and the trigger* controls below change what they
+// report. Default null: the mock has none of them, as before, and boot()
+// shows no save-status notice.
 export function createMockAgent({
   initialPageState = null,
   autoReady = true,
   echoOnSetPageState = false,
+  authStatus = null,
 } = {}) {
   const listeners = { 'pagestate-changed': [] };
+  const emit = (event, ...args) => {
+    for (const cb of listeners[event] ?? []) cb(...args);
+  };
   let readyCallback = null;
   let ready = false;
 
   const pageStateCalls = [];
   const progressCalls = [];
   let currentPageState = initialPageState;
+
+  let auth = authStatus;
+  let initialStateLoaded = true;
+  let connectionLost = false;
+  let retryCalls = 0;
+  let reloadCalls = 0;
 
   const agent = {
     onReady(cb) {
@@ -62,11 +78,38 @@ export function createMockAgent({
     _fireReady() {
       if (ready) return;
       ready = true;
+      emit('ready', { auth });
       readyCallback?.();
     },
     triggerPageStateChanged(pageState) {
       currentPageState = pageState;
       for (const cb of listeners['pagestate-changed']) cb({ pageState });
+    },
+    // Connection changes, for a mock created with `authStatus`. Each sets
+    // what the accessors report, then emits what the real agent emits.
+    triggerInitialStateChanged(loaded) {
+      initialStateLoaded = loaded;
+      if (!loaded) {
+        emit('error', { type: 'init-failed', context: 'initialization',
+          message: 'Failed to load initial state', retriable: false });
+      }
+      emit('initial-state-changed', { loaded });
+    },
+    triggerConnectionLost() {
+      connectionLost = true;
+      emit('error', { type: 'network-error', context: 'pagestate',
+        message: 'Network error while submitting page state', retriable: true });
+      emit('connection-lost');
+    },
+    triggerConnectionRestored() {
+      connectionLost = false;
+      emit('connection-restored');
+    },
+    triggerSessionExpired() {
+      auth = { status: 'expired' };
+      emit('error', { type: 'session-expired', context: 'pagestate',
+        message: 'Session expired or invalid', retriable: false });
+      emit('session-expired');
     },
 
     // Introspection
@@ -74,7 +117,18 @@ export function createMockAgent({
     get progressCalls() { return progressCalls; },
     get lastPageState() { return pageStateCalls.at(-1); },
     get lastProgress() { return progressCalls.at(-1); },
+    get retryCalls() { return retryCalls; },
+    get reloadCalls() { return reloadCalls; },
   };
+  if (authStatus) {
+    Object.assign(agent, {
+      authStatus: () => auth,
+      isInitialStateLoaded: () => initialStateLoaded,
+      isConnectionLost: () => auth.status === 'authenticated' && connectionLost,
+      async retry() { retryCalls += 1; },
+      async reloadInitialState() { reloadCalls += 1; },
+    });
+  }
   return agent;
 }
 

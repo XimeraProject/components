@@ -1,8 +1,8 @@
 % \subsubsection{TikZ export}
-% The PDF preparation pass externalizes each TikZ picture to a PDF for
-% pdfLaTeX and to a DVI-derived SVG for the web. The HTML pass uses the
-% actual external picture name rather than converting the picture again.
-% DVI-derived SVGs retain text and embedded WOFF2 fonts.
+% The PDF preparation pass generates a PDF for pdfLaTeX and a
+% DVI-derived SVG with text and embedded WOFF2 fonts. HTML may still use
+% TeX4ht's path-only fallback; selecting the external SVG consistently is
+% a separate unresolved accessibility improvement.
 %    \begin{macrocode}
 %<*classXimera>
 \ifdefined\HCode
@@ -22,31 +22,21 @@
   \usetikzlibrary{external}
 
   \ifdefined\HCode
-    % TeX4ht may reset the mode and the include-external handler when
-    % loading TikZ-adjacent packages. Reapply the settings after all
-    % begin-document configuration. Emit the external SVG reference
-    % directly: routing it through graphicx can invoke TeX4ht's picture
-    % conversion again, losing the text/font-preserving SVG.
+    % In htlatex, the pdflatex pass has already produced .pdf+.svg for each
+    % tikzpicture. We want tikz's `mode=graphics if exists' to detect the
+    % .svg (via \pgfsys@imagesuffixlist) and its include-external handler
+    % to emit \includegraphics{...svg}, so tex4ht's \Configure{graphics*}{svg}
+    % (loaded by the svg- option in \Preamble{...}) fires and produces an
+    % <object type="image/svg+xml">. Defer the handler override to
+    % \AtBeginDocument because tex4ht's tikz-hooks.4ht installs a .pdf-based
+    % handler late (via \:AtEndOfPackage on tikz.sty, replayed after every
+    % tikz-adjacent \RequirePackage).
     \def\pgfsys@imagesuffixlist{.svg:}%
-    \tikzexternalize[prefix=./,mode=graphics if exists]
     \def\ximera@setincludeexternal{%
-      \def\pgfsys@imagesuffixlist{.svg:}%
-      % In some TeX4ht configurations the public \tikzexternalize
-      % command does not initialize PGF at all. \tikzexternalenable
-      % is then a no-op (it requires hasbeencalled=1).
-      % Use PGF's own option parser once, only if initialization
-      % failed, bypassing the public command's TeX4ht wrapper.
-      % Do not manually set the flag: PGF must initialize its job,
-      % filename, dependency and auxiliary-file machinery itself.
-      \if1\tikzexternalize@hasbeencalled\else
-        \tikzexternalize@opt[prefix=./,mode=graphics if exists]%
-      \fi
-      \tikzexternalenable
-      \tikzset{external/mode=graphics if exists}%
-      \pgfkeys{/pgf/images/include external/.code={%
-        \HCode{<img src="##1.svg" class="graphics" alt="[Picture]">}}}%
+      \pgfkeys{/pgf/images/include external/.code={\includegraphics{##1.svg}}}%
     }%
-    \AddToHook{begindocument/end}{\ximera@setincludeexternal}%
+    \AtBeginDocument{\ximera@setincludeexternal}%
+    \tikzexternalize[prefix=./,mode=graphics if exists]
   \else
     % Generate a PDF for the parent PDF pass, and a tightly cropped
     % DVI-derived SVG for the web. The parent must not be asked to

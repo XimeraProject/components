@@ -355,6 +355,20 @@ test('popover: symbolic input unhides popover; numeric-only keeps it hidden', as
   assert.ok(popover.textContent.startsWith('\\('));
 });
 
+// The preview has to show what Check will compare: an exponent typed with
+// LaTeX-style braces is grouping, not a set.
+test('popover: braces after ^ preview as an exponent, not as a set', async () => {
+  await setup(symbolicFixture());
+  const input = document.querySelector('.ximera-answer-input');
+  const popover = document.querySelector('.ximera-math-popover');
+
+  input.value = 'x^{2}';
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise(r => setTimeout(r, 320));
+  assert.equal(popover.hidden, false);
+  assert.equal(popover.textContent, '\\(x^{2}\\)');
+});
+
 // A pending debounced popover call that fires AFTER the student's
 // correct-answer render must not re-show the popover on the now-disabled
 // input — the input can't be blurred back, so nothing else would hide it.

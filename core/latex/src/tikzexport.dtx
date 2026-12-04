@@ -31,6 +31,12 @@
     \tikzexternalize[prefix=./,mode=graphics if exists]
     \def\ximera@setincludeexternal{%
       \def\pgfsys@imagesuffixlist{.svg:}%
+      % TeX4ht can restore the original picture entry point during
+      % setup even though PGF's externalization options remain set.
+      % Initialize again if needed (PGF guards repeated initialization),
+      % then explicitly reinstall PGF's externalization entry points.
+      \tikzexternalize[prefix=./,mode=graphics if exists]%
+      \tikzexternalenable
       \tikzset{external/mode=graphics if exists}%
       \pgfkeys{/pgf/images/include external/.code={%
         \HCode{<img src="##1.svg" class="graphics" alt="[Picture]">}}}%

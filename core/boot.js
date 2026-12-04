@@ -4,6 +4,7 @@ import { render } from './render.js';
 import { calculateProgress } from './progress.js';
 import { getMounts } from './mounts.js';
 import { statusRegion } from './helpers.js';
+import { watchSaveStatus } from './save-status.js';
 
 // The kernel's single model instance. Every dispatch reads-and-replaces this
 // via runReduce. All updates flow through dispatch(), so this variable is
@@ -82,6 +83,8 @@ export async function boot(agent, options = {}) {
     options.confirmReset ??
     ((msg) => (typeof window !== 'undefined' ? window.confirm(msg) : true));
   const shouldMountReset = options.mountResetControl !== false;
+
+  watchSaveStatus(agent);
 
   await new Promise((resolve) => {
     agent.onReady(() => {

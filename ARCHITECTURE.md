@@ -222,3 +222,7 @@ ximera-two/
 
 For deeper dives:
 - `tex4npm/CLAUDE.md` — module-by-module notes on the build system.
+
+### Save-status warnings
+
+The kernel observes the Modulus agent's reported connection, session and initial-load failures and displays an accessible warning. Clearing a reported error changes the wording to unconfirmed persistence, not a successful-save claim. The warning does not call retry, reload saved state, or modify progress. Recovery and submission-confirmation policy remain separate work.
